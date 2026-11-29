@@ -293,6 +293,19 @@ public class PlanTests
         Assert.Contains(job2.Proposals, p => p.Kind == "날짜" && p.SuggestedDisp == "20270102");
     }
 
+    /// <summary>자릿수가 틀린 서비스일자(202611204)는 그냥 넘기지 않는다: 고칠 날짜가 하나면 제안, 아니면 오류.</summary>
+    [Fact]
+    public void WrongLengthDateIsCaught()
+    {
+        var job = ScanRows(new DateOnly(2026, 11, 30), 20261203, 202611204, 20261204);
+        var p = Assert.Single(job.Proposals, x => x.Kind == Scanner.BadDateKind);
+        Assert.Equal("20261204", p.SuggestedDisp);
+        var seven = ScanRows(new DateOnly(2026, 11, 30), 20261203, 2026124, 20261204);
+        Assert.Contains(seven.Proposals, x => x.Kind == Scanner.BadDateKind && x.SuggestedDisp == "20261204");
+        var junk = ScanRows(new DateOnly(2026, 11, 30), 20261203, 123, 20261204);
+        Assert.Contains(junk.Errors, e => e.Contains("'123'") && e.Contains("날짜가 아님"));
+    }
+
     /// <summary>파일 안에서 날짜가 동떨어진 줄은 경고가 아니라 오류(서비스일자 고치기)로 막는다.</summary>
     [Fact]
     public void FarAwayDateIsAnError()

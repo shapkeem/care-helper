@@ -288,7 +288,11 @@ public static class Scanner
             if (n != null)
                 parsed[i] = (n.Value, ToDate(n.Value));
         }
-        if (parsed.Count == 0) return;
+        if (parsed.Count == 0)
+        {
+            CheckBadDates(job, label, parsed, null);
+            return;
+        }
 
         foreach (var (i, (n, _)) in parsed.ToList())
         {
@@ -362,6 +366,46 @@ public static class Scanner
                 // 경고만 하면 통합본에 그대로 들어가 엉뚱한 날(지난달 등)에 일정이 올라간다 → 오류로 막고, 맞는 날짜를 넣게 한다
                 // (정말 맞는 날짜면 같은 날짜를 그대로 넣고 [수정하기])
                 job.Error(i, ColDate, $"{rlabel}행 {person} 서비스일자 {n}가 파일의 다른 날짜들({med:MM'/'dd} 무렵)과 동떨어져 있음 — 맞는 날짜를 넣어 주세요");
+        }
+        CheckBadDates(job, label, parsed, med);
+    }
+
+    public const string BadDateKind = "날짜자릿수";
+
+    /// <summary>서비스일자가 날짜로 읽히지 않는 줄(202611204처럼 자릿수가 틀린 것).
+    /// 숫자 하나를 빼거나 넣어서 파일의 다른 날짜들 가까이의 날짜가 하나만 나오면 그 날짜를 제안, 아니면 오류.</summary>
+    static void CheckBadDates(FileJob job, string label, Dictionary<int, (long N, DateOnly? Dt)> parsed, DateOnly? med)
+    {
+        var grid = job.Grid;
+        for (int i = 0; i < grid.Count; i++)
+        {
+            var v = grid[i][ColDate];
+            if (parsed.ContainsKey(i) || IsBlank(v) || job.DroppedRows.ContainsKey(i)) continue;
+            int rlabel = job.RowNums[i];
+            var person = NormStr(grid[i][ColName]);
+            var shown = DisplayValue(v);
+            var digits = Regex.Replace(shown, @"\D", "");
+            var cands = new HashSet<long>();
+            if (med != null && (digits.Length == 9 || digits.Length == 7))
+            {
+                var tries = new List<string>();
+                if (digits.Length == 9)
+                    for (int k = 0; k < 9; k++) tries.Add(digits.Remove(k, 1));
+                else
+                    for (int k = 0; k <= 7; k++)
+                        for (char ch = '0'; ch <= '9'; ch++) tries.Add(digits.Insert(k, ch.ToString()));
+                foreach (var t in tries)
+                {
+                    var n = NormalizeDate(t);
+                    var dt = n == null ? null : ToDate(n.Value);
+                    if (dt != null && Math.Abs(dt.Value.DayNumber - med.Value.DayNumber) <= 7) cands.Add(n!.Value);
+                }
+            }
+            if (cands.Count == 1)
+                job.Proposals.Add(new FixProposal(BadDateKind, label, rlabel, person, shown, cands.First().ToString(),
+                    "서비스일자 자릿수가 틀림 (8자리여야 함)", new() { (i, ColDate) }, DateBuilder));
+            else
+                job.Error(i, ColDate, $"{rlabel}행 {person} 서비스일자 '{shown}'는 날짜가 아님 — 20261204처럼 8자리로 넣어 주세요");
         }
     }
 

@@ -956,6 +956,9 @@ public static class Converter
         {
             job.BeneficiaryIndex = beneficiaries;
             job.WorkerData = workerData;
+            // 자릿수 틀린 날짜를 고치지 않고 넘기면 그 줄은 날짜가 없으니 오류로 막는다
+            foreach (var p in job.Proposals.Where(p => p.Kind == Scanner.BadDateKind && !approved.ContainsKey(p.Pid)))
+                job.Error(p.Cells[0].Row, ColDate, $"{p.RowLabel}행 {p.Person} 서비스일자 '{p.CurrentDisp}'는 날짜가 아님 — 20261204처럼 8자리로 넣어 주세요");
             CheckServicePeriod(job, approved);
         }
         AskErrorFiles(jobs, errorCallback, log);
