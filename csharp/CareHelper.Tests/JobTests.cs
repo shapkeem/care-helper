@@ -223,6 +223,22 @@ public class JobTests
         dir.Delete(true);
     }
 
+    [Theory]
+    [InlineData("없음")]
+    [InlineData("체크: 없음")]
+    [InlineData("해당 없음")]
+    [InlineData("-")]
+    public void CounselNoneWordMeansNoCheck(string text)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        var rows = Rows.Select(r => r.C == "체크: 인지기능저하·우울·불안" ? (r.A, r.B, text)
+                                  : r.C == "체크: 만성질환, 치아" ? (r.A, r.B, text) : r).ToArray();
+        var d = ScareCounsel.ReadCounsel(Make(Path.Combine(dir.FullName, "가_상담지.xlsx"), rows: rows));
+        Assert.Empty(d.Bdy);
+        Assert.Empty(d.Mnd);
+        dir.Delete(true);
+    }
+
     [Fact]
     public void CounselErrors()
     {

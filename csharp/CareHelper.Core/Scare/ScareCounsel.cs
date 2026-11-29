@@ -58,6 +58,8 @@ public static class ScareCounsel
         (null, "강점 및 자원"), (null, "기타사항"), (null, "주요욕구"),
     };
 
+    static readonly HashSet<string> NoneWords = new() { "없음", "해당없음", "해당사항없음", "특이사항없음", "무", "-", "x", "X" };
+
     static readonly HashSet<string> NotNames = new() { "", "sheet", "sheet1", "상담지", "양식" };
 
     static string Key(object? s) => Regex.Replace(Py.Truthy(s) ? Py.Str(s) : "", @"[\s.·ㆍ･/]", "");
@@ -80,7 +82,7 @@ public static class ScareCounsel
         foreach (var tok in Regex.Split(body, "[,，\n]+"))
         {
             var k = Key(tok);
-            if (k.Length == 0) continue;
+            if (k.Length == 0 || NoneWords.Contains(k)) continue; // '없음'은 빈칸처럼 체크하지 않는다
             // '인지기능저하·우울·불안' 처럼 쉼표 없이 붙여 쓴 것도 앞에서부터 나눠 맞춘다
             while (k.Length > 0)
             {
