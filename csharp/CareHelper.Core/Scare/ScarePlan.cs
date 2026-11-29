@@ -178,6 +178,18 @@ public static class ScarePlan
         catch
         {
         }
+        // 한 페이지에 30명만 보여서 31번째부터는 못 찾는다 → 넘치면 한 페이지에 다 보이게 다시 조회
+        var more = await f.EvaluateAsync<bool>("() => { const p = window.jQuery('#tgtrGrid').jqGrid('getGridParam');" +
+                                               " return (p.records || 0) > document.querySelectorAll('#tgtrGrid tr.jqgrow').length; }");
+        if (more)
+        {
+            await f.EvaluateAsync("() => { const $ = window.jQuery; try { menuAccesType = ''; } catch (e) { }" +
+                                  " $('#tgtrPager .ui-pg-selbox').val('2000'); $('#tgtrGrid').jqGrid('setGridParam', {rowNum: 2000});" +
+                                  " goSearch(1, 2000); }");
+            await f.WaitForFunctionAsync("() => { const p = window.jQuery('#tgtrGrid').jqGrid('getGridParam');" +
+                                         " return p.rowNum >= 2000 && document.querySelectorAll('#tgtrGrid tr.jqgrow').length >= (p.records || 0); }",
+                                         null, new() { Timeout = 20000 });
+        }
         return f;
     }
 
