@@ -47,6 +47,53 @@ public static class PlanCodes
 
     public static readonly Dictionary<string, string> ServiceCodes = ServiceCodeList.ToDictionary(x => x.Code, x => x.Name);
 
+    /// <summary>프로그램에 들어 있는 코드 이름 (사용자가 바꾼 이름·새 코드를 빼면 이것으로 돌아간다)</summary>
+    public static readonly Dictionary<string, string> BaseCodeNames = new(ServiceCodes);
+
+    static PlanCodes()
+    {
+        try { ApplyCodeNames(LoadCodeNames()); } catch { }
+    }
+
+    /// <summary>[코드 수정]에서 적은 코드 이름 (새로 더한 코드 포함). settings.json 의 code_names</summary>
+    public static Dictionary<string, string> LoadCodeNames()
+    {
+        var d = new Dictionary<string, string>();
+        if (Settings.Load()["code_names"] is System.Text.Json.Nodes.JsonObject o)
+            foreach (var (k, v) in o)
+                if (v?.ToString() is string n && n.Trim().Length > 0)
+                    d[PlanValues.CleanServiceCode(k)] = n.Trim();
+        return d;
+    }
+
+    /// <summary>코드표 = 프로그램 기본 코드 + 사용자가 이름을 적은 코드 (같은 코드면 사용자 이름)</summary>
+    public static void ApplyCodeNames(Dictionary<string, string> names)
+    {
+        ServiceCodes.Clear();
+        foreach (var (k, v) in BaseCodeNames) ServiceCodes[k] = v;
+        foreach (var (k, v) in names)
+            if (k.Length > 0) ServiceCodes[k] = v;
+        _codeMap = null;
+    }
+
+    /// <summary>코드 목록과 이름을 함께 저장한다. 이름은 프로그램 기본 이름과 다를 때만 남긴다.</summary>
+    public static void SaveCodeMap(IEnumerable<(string Old, string New)> map, Dictionary<string, string> names)
+    {
+        var keep = new Dictionary<string, string>(LoadCodeNames());
+        foreach (var (k, v) in names)
+        {
+            var c = PlanValues.CleanServiceCode(k);
+            if (c.Length == 0) continue;
+            if (v.Trim().Length == 0 || (BaseCodeNames.TryGetValue(c, out var b) && b == v.Trim())) keep.Remove(c);
+            else keep[c] = v.Trim();
+        }
+        var o = new System.Text.Json.Nodes.JsonObject();
+        foreach (var (k, v) in keep) o[k] = v;
+        Settings.Save(("code_names", o));
+        ApplyCodeNames(keep);
+        SaveCodeMap(map);
+    }
+
     /// <summary>옛 서비스코드 → 현재 서비스코드 기본값. 사용자가 [코드 수정]에서 고치면 settings.json 의 code_map 을 쓴다.</summary>
     public static readonly (string Old, string New)[] DefaultCodeMap =
     {

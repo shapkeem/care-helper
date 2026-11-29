@@ -453,6 +453,29 @@ public class PlanTests
         finally { SetCodeMapForTest(null); }
     }
 
+    /// <summary>[코드 수정]에서 이름을 적은 새 코드는 코드표에 들어가 옛 코드를 그 코드로 바꿀 수 있다.</summary>
+    [Fact]
+    public void NewCodeWithNameJoinsCodeTable()
+    {
+        try
+        {
+            ApplyCodeNames(new() { ["Z9901"] = "새 서비스" });
+            SetCodeMapForTest(new[] { ("31101", "Z9901") });
+            var job = ScanGrid(TRow("0900", "0930", "가가", "31101", 20261125));
+            Assert.Empty(job.Errors);
+            Assert.Equal("Z9901", job.Grid[0][ColCode]);
+            Assert.Equal("새 서비스", ServiceCodes["Z9901"]);
+            ApplyCodeNames(new());
+            Assert.False(ServiceCodes.ContainsKey("Z9901"));
+            Assert.Equal(BaseCodeNames.Count, ServiceCodes.Count);
+        }
+        finally
+        {
+            ApplyCodeNames(LoadCodeNames());
+            SetCodeMapForTest(null);
+        }
+    }
+
     /// <summary>같은 지원사의 다른 어르신 일정이 겹치면(1329~1330 을 1129~1330 으로 씀) 가장 많이 겹치는 줄 하나만 오류로 묻고,
     /// 그 날 빈 시간을 보여 주며, 빈 시간에 맞게 넣은 값만 받는다.</summary>
     [Fact]
