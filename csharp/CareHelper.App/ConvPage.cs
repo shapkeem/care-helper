@@ -64,6 +64,8 @@ public partial class MainWindow
 
     void COpenSrc_Click(object sender, RoutedEventArgs e) => _api.ConvOpen("src");
 
+    void CCodeMap_Click(object sender, RoutedEventArgs e) => CodeMapDialog.Show(this);
+
     /// <summary>명단 새로 받기: 오늘 받은 명단이 있어도 맞광에서 다시 받는다 (대상자가 오늘 새로 등록됐을 때)</summary>
     void CLists_Click(object sender, RoutedEventArgs e)
     {

@@ -47,6 +47,67 @@ public static class PlanCodes
 
     public static readonly Dictionary<string, string> ServiceCodes = ServiceCodeList.ToDictionary(x => x.Code, x => x.Name);
 
+    /// <summary>옛 서비스코드 → 현재 서비스코드 기본값. 사용자가 [코드 수정]에서 고치면 settings.json 의 code_map 을 쓴다.</summary>
+    public static readonly (string Old, string New)[] DefaultCodeMap =
+    {
+        ("11201", "1A102"), ("11301", "16101"), ("11401", "17101"), ("11501", "1A102"), ("11601", "1A102"), ("11801", "1A102"),
+        ("12101", "15101"), ("12201", "19101"), ("12301", "19101"), ("12401", "19101"), ("12606", "19101"),
+        ("13101", "15303"), ("13201", "15303"), ("14101", "15303"), ("14102", "15303"), ("14201", "15303"),
+        ("21101", "23303"), ("21201", "23101"), ("21301", "23303"), ("21401", "23303"), ("21501", "23303"), ("22101", "24101"),
+        ("31101", "33101"), ("31401", "33401"), ("31501", "33501"), ("31601", "33601"), ("31701", "33701"),
+        ("32101", "34101"), ("32301", "34301"), ("42301", "43301"), ("42401", "43401"),
+        ("54101", "57101"), ("55101", "33701"), ("55201", "34301"), ("55301", "23101"),
+    };
+
+    /// <summary>지금 쓰는 옛 코드 → 현재 코드 목록 (저장한 것이 있으면 그것, 없으면 기본값)</summary>
+    public static List<(string Old, string New)> LoadCodeMap()
+    {
+        if (Settings.Load()["code_map"] is System.Text.Json.Nodes.JsonArray arr)
+        {
+            var list = new List<(string, string)>();
+            foreach (var n in arr)
+                if (n is System.Text.Json.Nodes.JsonArray p && p.Count == 2)
+                    list.Add((p[0]?.ToString() ?? "", p[1]?.ToString() ?? ""));
+            return list;
+        }
+        return DefaultCodeMap.ToList();
+    }
+
+    public static void SaveCodeMap(IEnumerable<(string Old, string New)> map)
+    {
+        var arr = new System.Text.Json.Nodes.JsonArray();
+        foreach (var (o, n) in map)
+            arr.Add(new System.Text.Json.Nodes.JsonArray(o, n));
+        Settings.Save(("code_map", arr));
+        _codeMap = null;
+    }
+
+    static Dictionary<string, string>? _codeMap;
+
+    /// <summary>옛 코드면 현재 코드를, 아니면 null. 빈 줄·같은 값·코드표에 없는 현재 코드는 무시한다.</summary>
+    public static string? MapOldCode(string cleaned)
+    {
+        var m = _codeMap ??= BuildCodeMap(LoadCodeMap());
+        return m.TryGetValue(cleaned, out var n) ? n : null;
+    }
+
+    public static Dictionary<string, string> BuildCodeMap(IEnumerable<(string Old, string New)> map)
+    {
+        var d = new Dictionary<string, string>();
+        foreach (var (o, n) in map)
+        {
+            var oc = PlanValues.CleanServiceCode(o);
+            var nc = PlanValues.CleanServiceCode(n);
+            if (oc.Length == 0 || nc.Length == 0 || oc == nc || !ServiceCodes.ContainsKey(nc)) continue;
+            d[oc] = nc;
+        }
+        return d;
+    }
+
+    /// <summary>시험용: 목록을 직접 정한다 (null 이면 다음에 다시 읽음)</summary>
+    public static void SetCodeMapForTest(IEnumerable<(string Old, string New)>? map) =>
+        _codeMap = map == null ? null : BuildCodeMap(map);
+
     public static readonly HashSet<string> PhoneCodes = new() { "19101", "12101", "12201", "12301", "12401", "12606", "15101", "C1101", "C5101" };
     public const int MaxPhoneMinutes = 10; // 전화가 이보다 길면 시간을 잘못 쓴 것 같다고 묻는다 (실제로는 1~6분)
     public const int MinMinutes = 10; // 전화가 아닌 일정(방문 등)은 10분 이상

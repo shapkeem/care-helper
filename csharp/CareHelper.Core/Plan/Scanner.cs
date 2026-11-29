@@ -188,7 +188,13 @@ public static class Scanner
             {
                 var v = row[ColCode];
                 var cleaned = CleanServiceCode(v);
-                if (!IsBlank(v) && cleaned != (v == null ? "" : Py.Str(v)))
+                if (MapOldCode(cleaned) is string newCode)
+                {
+                    row[ColCode] = newCode;
+                    job.AutoFixes.Add($"{rlabel}행 서비스코드 '{DisplayValue(v)}'→'{newCode}' 자동 보정 (옛 코드)");
+                    cleaned = newCode;
+                }
+                else if (!IsBlank(v) && cleaned != (v == null ? "" : Py.Str(v)))
                     job.Proposals.Add(new FixProposal("코드정리", label, rlabel, person, PyRepr(DisplayValue(v)), cleaned,
                         "서비스코드의 공백/특수문자 제거", new() { (i, ColCode) }, CodeBuilder, auto: true));
 

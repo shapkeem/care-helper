@@ -713,6 +713,7 @@ public static class Converter
         if (col == ColCode)
         {
             var code = CleanServiceCode(first);
+            code = MapOldCode(code) ?? code;
             if (!ServiceCodes.ContainsKey(code)) return ($"서비스코드 '{code}'는 코드표에 없어요.", none, null);
             if (job.RowEntries.TryGetValue(i, out var entry) && entry.Group.StartsWith("일반", StringComparison.Ordinal) &&
                 GeneralGroupForbiddenCodes.TryGetValue(code, out var cn))

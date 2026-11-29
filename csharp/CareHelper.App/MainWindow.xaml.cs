@@ -308,6 +308,13 @@ public partial class MainWindow : Window
                 ErFix(_erFiles[0].Id);
                 root.UpdateLayout();
             }
+            if (args.Contains("--codemap")) // 시험용: [코드 수정] 창
+            {
+                var dlg = CodeMapDialog.Create(this);
+                dlg.Show();
+                dlg.UpdateLayout();
+                root = dlg;
+            }
             if (path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
             {
                 // 화면이 잠겨 있어도 그려지는 그림 (RenderTargetBitmap)

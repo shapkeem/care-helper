@@ -423,6 +423,36 @@ public class PlanTests
         return job;
     }
 
+    /// <summary>옛 서비스코드는 현재 코드로 바뀌고 기록이 남는다. 옛 코드가 없는 파일은 그대로다.</summary>
+    [Fact]
+    public void OldServiceCodeIsMapped()
+    {
+        SetCodeMapForTest(DefaultCodeMap);
+        try
+        {
+            var job = ScanGrid(TRow("0900", "0930", "가가", "31101", 20261125), TRow("0940", "1000", "나나", "11201", 20261125),
+                               TRow("1010", "1012", "다다", "12201", 20261125), TRow("1020", "1040", "라라", "1A102", 20261125));
+            Assert.Empty(job.Errors);
+            Assert.Equal("33101", job.Grid[0][ColCode]);
+            Assert.Equal("1A102", job.Grid[1][ColCode]);
+            Assert.Equal("19101", job.Grid[2][ColCode]);
+            Assert.Equal("1A102", job.Grid[3][ColCode]);
+            Assert.Equal(3, job.AutoFixes.Count(a => a.Contains("(옛 코드)")));
+            Assert.Contains(job.AutoFixes, a => a.StartsWith("2행 서비스코드 '31101'→'33101'"));
+
+            SetCodeMapForTest(Array.Empty<(string, string)>());
+            var plain = ScanGrid(TRow("0940", "1000", "나나", "1A102", 20261125));
+            Assert.Empty(plain.Errors);
+            Assert.DoesNotContain(plain.AutoFixes, a => a.Contains("(옛 코드)"));
+
+            Assert.Empty(BuildCodeMap(new[] { ("", "33101"), ("31101", ""), ("31101", "99999"), ("33101", "33101") }));
+            SetCodeMapForTest(DefaultCodeMap);
+            var job2 = Job(new() { TRow("0900", "0930", "가가", "1A102", 20261125) });
+            Assert.Equal("33101", Converter.CheckFix(job2, 0, ColCode, "31101").Values[ColCode]);
+        }
+        finally { SetCodeMapForTest(null); }
+    }
+
     /// <summary>같은 지원사의 다른 어르신 일정이 겹치면(1329~1330 을 1129~1330 으로 씀) 가장 많이 겹치는 줄 하나만 오류로 묻고,
     /// 그 날 빈 시간을 보여 주며, 빈 시간에 맞게 넣은 값만 받는다.</summary>
     [Fact]
