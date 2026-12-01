@@ -230,7 +230,9 @@ public static class Scanner
                     {
                         int duration = TimeToMinutes(e) - TimeToMinutes(s);
                         var kindName = ServiceCodes.TryGetValue(cleaned, out var kn) ? kn : cleaned;
-                        if (0 < duration && duration < MinMinutes)
+                        if (0 < duration && duration < MinMinutes && cleaned == VisitCode && NextToOuting(grid, i))
+                            job.AutoFixes.Add($"{rlabel}행 {person} 방문 {duration}분: 바로 앞이나 뒤가 같은 어르신 외출동행이라 그대로 둠");
+                        else if (0 < duration && duration < MinMinutes)
                             job.DroppedRows[i] = $"{rlabel}행 {person} {cleaned}({kindName}) 계획시간이 {duration}분으로 {MinMinutes}분 미만임";
                         else if (EduCodes.TryGetValue(cleaned, out var eduName) && 0 < duration && duration < EduMinMinutes)
                             job.Error(i, ColEnd, $"{rlabel}행 {person} {cleaned}({eduName}) 계획시간이 {duration}분으로 " +
@@ -249,6 +251,41 @@ public static class Scanner
         CheckOverlaps(job, label);
         CheckWorkerOverlaps(job);
         CheckLongPhones(job);
+    }
+
+    /// <summary>
+    /// 이 줄 바로 앞이나 바로 뒤 일정(같은 날·같은 지원사, 시작 시각 순)이 같은 어르신(이름·생년월일)의 외출동행인지.
+    /// 외출 앞뒤의 방문은 10분이 안 돼도 된다. 다른 어르신 일정이 사이에 있으면 해당하지 않는다.
+    /// </summary>
+    internal static bool NextToOuting(List<object?[]> grid, int i)
+    {
+        var row = grid[i];
+        var day = NormalizeDate(row[ColDate]);
+        var worker = NormStr(row[ColWorker]);
+        var s0 = NormalizeTime(row[ColStart]);
+        if (day == null || s0 == null) return false;
+        int me = TimeToMinutes(s0);
+        var others = new List<(int Row, int S)>();
+        for (int j = 0; j < grid.Count; j++)
+        {
+            if (j == i) continue;
+            var r = grid[j];
+            if (NormalizeDate(r[ColDate]) != day || NormStr(r[ColWorker]) != worker) continue;
+            var s = NormalizeTime(r[ColStart]);
+            if (s != null) others.Add((j, TimeToMinutes(s)));
+        }
+        var before = others.Where(o => o.S < me || (o.S == me && o.Row < i)).OrderBy(o => o.S).ThenBy(o => o.Row).LastOrDefault();
+        var after = others.Where(o => o.S > me || (o.S == me && o.Row > i)).OrderBy(o => o.S).ThenBy(o => o.Row).FirstOrDefault();
+        bool IsOuting((int Row, int S) o)
+        {
+            if (o == default) return false;
+            var r = grid[o.Row];
+            var code = CleanServiceCode(r[ColCode]);
+            code = MapOldCode(code) ?? code;
+            return code == OutingCode && NormStr(r[ColName]) == NormStr(row[ColName]) &&
+                   NormalizeDate(r[ColBirth]) == NormalizeDate(row[ColBirth]);
+        }
+        return IsOuting(before) || IsOuting(after);
     }
 
     /// <summary>파이썬 repr(str) — 작은따옴표로 감싼다 (안에 ' 가 있고 " 가 없으면 큰따옴표).</summary>

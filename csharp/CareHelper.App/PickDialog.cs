@@ -11,7 +11,7 @@ sealed class PickDialog : Window
     PickDialog(Window owner, string prompt, IReadOnlyList<string> items)
     {
         Owner = owner;
-        Title = AppInfo.AppName;
+        Title = AppInfo.DisplayName;
         Width = 440;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;

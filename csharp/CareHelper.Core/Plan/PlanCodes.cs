@@ -158,6 +158,7 @@ public static class PlanCodes
     public static readonly HashSet<string> PhoneCodes = new() { "19101", "12101", "12201", "12301", "12401", "12606", "15101", "C1101", "C5101" };
     public const int MaxPhoneMinutes = 10; // 전화가 이보다 길면 시간을 잘못 쓴 것 같다고 묻는다 (실제로는 1~6분)
     public const int MinMinutes = 10; // 전화가 아닌 일정(방문 등)은 10분 이상
+    public const string VisitCode = "1A102", OutingCode = "41101"; // 외출동행 바로 앞뒤의 같은 어르신 방문은 10분 미만도 둔다
     public static readonly Dictionary<string, string> EduCodes = new()
         { ["34202"] = "인지활동프로그램", ["33303"] = "건강교육", ["33101"] = "영양교육", ["33202"] = "보건교육" };
     public const int EduMinMinutes = 19;

@@ -194,7 +194,22 @@ public static class Updater
     /// 바탕화면에는 이 파일을 가리키는 바로가기만 둔다. 업데이트해도 이 자리는 그대로라 바로가기를 바꿀 일이 없다.</summary>
     public const string HomeDir = @"C:\맞춤돌봄도우미";
     public static string HomeExe => Path.Combine(HomeDir, AppInfo.AppName + ".exe");
-    static string DesktopLnk => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppInfo.AppName + ".lnk");
+    static string DesktopLnk => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppInfo.DisplayName + ".lnk");
+    static string OldDesktopLnk => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppInfo.AppName + ".lnk");
+
+    /// <summary>예전 이름('맞춤돌봄도우미') 바로가기를 새 이름('맞돌도우미')으로 바꾼다. 둘 다 있으면 예전 것을 지운다.</summary>
+    public static void RenameOldShortcut()
+    {
+        try
+        {
+            if (!File.Exists(OldDesktopLnk)) return;
+            if (File.Exists(DesktopLnk)) File.Delete(OldDesktopLnk);
+            else File.Move(OldDesktopLnk, DesktopLnk);
+        }
+        catch
+        {
+        }
+    }
 
     static void WriteShortcut(string lnk, string target)
     {
@@ -249,6 +264,7 @@ public static class Updater
     public static string SetupHome(string? bridgeSrc = null)
     {
         try { CleanPythonLeftovers(); } catch { }
+        RenameOldShortcut();
         var src = bridgeSrc ?? Path.Combine(AppContext.BaseDirectory, BridgeName);
         var desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         if (!File.Exists(HomeExe))
@@ -311,10 +327,11 @@ public static class Updater
     public static void MakeDesktopShortcut(string target)
     {
         if (File.Exists(HomeExe)) return;
+        RenameOldShortcut();
         var lnk = DesktopLnk;
         if (!File.Exists(lnk)) return;
         var ps = "$d=[Environment]::GetFolderPath('Desktop');" +
-                 $"$s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d '{AppInfo.AppName}.lnk'));" +
+                 $"$s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d '{AppInfo.DisplayName}.lnk'));" +
                  $"$s.TargetPath='{target.Replace("'", "''")}';$s.WorkingDirectory='{Path.GetDirectoryName(target)!.Replace("'", "''")}';$s.Save()";
         var psi = new ProcessStartInfo("powershell") { CreateNoWindow = true, UseShellExecute = false };
         foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-Command", ps }) psi.ArgumentList.Add(a);

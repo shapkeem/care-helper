@@ -575,4 +575,25 @@ public class PlanTests
         Assert.Equal(new[] { "1129~1130", "1229~1230" }, Converter.PhoneGuesses(job, i));
         Assert.Equal("1129~1130", Converter.FitSlot(job, i));
     }
+
+    [Fact]
+    public void ShortVisitNextToSameElderOutingIsKept()
+    {
+        // 외출 바로 앞·뒤의 같은 어르신 방문은 10분이 안 돼도 남긴다
+        var after = ScanGrid(TRow("0900", "1000", "가가", "41101"), TRow("1001", "1005", "가가"));
+        Assert.Empty(after.DroppedRows);
+        var before = ScanGrid(TRow("0900", "0905", "가가"), TRow("0906", "1000", "가가", "41101"));
+        Assert.Empty(before.DroppedRows);
+
+        // 다른 어르신 외출이거나, 사이에 다른 일정이 있으면 지금처럼 뺀다
+        var other = ScanGrid(TRow("0900", "1000", "나나", "41101"), TRow("1001", "1005", "가가"));
+        Assert.Equal(new[] { 1 }, other.DroppedRows.Keys);
+        var between = ScanGrid(TRow("0900", "1000", "가가", "41101"), TRow("1001", "1003", "나나", "19101"),
+                               TRow("1004", "1008", "가가"));
+        Assert.Equal(new[] { 2 }, between.DroppedRows.Keys);
+
+        // 방문이 아닌 서비스(청소)는 외출 옆이어도 10분 미만이면 뺀다
+        var clean = ScanGrid(TRow("0900", "1000", "가가", "41101"), TRow("1001", "1005", "가가", "43202"));
+        Assert.Equal(new[] { 1 }, clean.DroppedRows.Keys);
+    }
 }

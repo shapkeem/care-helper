@@ -3,8 +3,9 @@ namespace CareHelper;
 /// <summary>프로그램 이름·버전·저장 위치 (파이썬판과 같은 곳을 써서 설정·로그인 정보를 그대로 쓴다).</summary>
 public static class AppInfo
 {
-    public const string AppName = "맞춤돌봄도우미";
-    public const string AppVersion = "4.2.6";
+    public const string AppName = "맞춤돌봄도우미"; // 파일·폴더 이름 (설치된 PC와 맞아야 해서 그대로)
+    public const string DisplayName = "맞돌도우미"; // 화면·바탕화면 바로가기에 보이는 이름
+    public const string AppVersion = "4.2.7";
     public const string UpdateRepo = "shapkeem/care-helper";
     public static readonly string UpdateApiUrl = $"https://api.github.com/repos/{UpdateRepo}/releases/latest";
 

@@ -21,7 +21,8 @@ namespace CareHelper.Bridge;
 /// </summary>
 static class Program
 {
-    const string AppName = "맞춤돌봄도우미";
+    const string AppName = "맞춤돌봄도우미"; // 파일·폴더 이름
+    internal const string DisplayName = "맞돌도우미"; // 보이는 이름
     const string ExeName = "맞춤돌봄도우미.exe";
     const string Repo = "shapkeem/care-helper";
 
@@ -174,7 +175,19 @@ static class Program
     internal static void FixShortcut(string target)
     {
         var desk = Env("CAREHELPER_BRIDGE_DESKTOP") ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        var lnk = Path.Combine(desk, AppName + ".lnk");
+        var lnk = Path.Combine(desk, DisplayName + ".lnk");
+        var oldLnk = Path.Combine(desk, AppName + ".lnk");
+        try
+        {
+            if (File.Exists(oldLnk)) // 예전 이름 바로가기는 새 이름으로 바꾼다 (둘 다 있으면 예전 것을 지움)
+            {
+                if (File.Exists(lnk)) File.Delete(oldLnk);
+                else File.Move(oldLnk, lnk);
+            }
+        }
+        catch
+        {
+        }
         if (!File.Exists(lnk)) return;
         // 켜는 파일이 C:\맞춤돌봄도우미 에 있으면 바로가기는 그 파일을 가리켜야 한다 (업데이트해도 자리가 그대로)
         var home = Path.Combine(@"C:\맞춤돌봄도우미", AppName + ".exe");
@@ -198,7 +211,7 @@ sealed class InstallForm : Form
 
     public InstallForm()
     {
-        Text = "맞춤돌봄도우미 업데이트";
+        Text = "맞돌도우미 업데이트";
         ClientSize = new Size(440, 130);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;

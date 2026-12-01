@@ -1,7 +1,7 @@
 ﻿<Window x:Class="CareHelper.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="맞춤돌봄도우미" Width="1040" Height="820" MinWidth="900" MinHeight="640"
+        Title="맞돌도우미" Width="1040" Height="820" MinWidth="900" MinHeight="640"
         Background="{StaticResource Bg}" FontFamily="{StaticResource Ui}" Icon="icon.ico"
         AllowDrop="True" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
     <Grid>
@@ -13,7 +13,7 @@
 
         <!-- 왼쪽 메뉴 -->
         <DockPanel Background="{StaticResource Side}">
-            <TextBlock DockPanel.Dock="Top" Text="맞춤돌봄도우미" FontSize="17" FontWeight="Bold" Margin="18,18,18,14"/>
+            <TextBlock DockPanel.Dock="Top" Text="맞돌도우미" FontSize="17" FontWeight="Bold" Margin="18,18,18,14"/>
             <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,14">
                 <Border Height="1" Background="{StaticResource Line}" Margin="0,0,0,8"/>
                 <StackPanel x:Name="NavBottom"/>

@@ -11,7 +11,7 @@ sealed class InputDialog : Window
     InputDialog(Window owner, string prompt, string initial)
     {
         Owner = owner;
-        Title = AppInfo.AppName;
+        Title = AppInfo.DisplayName;
         Width = 360;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;

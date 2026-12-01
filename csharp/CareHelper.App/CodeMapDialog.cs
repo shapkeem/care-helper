@@ -20,7 +20,7 @@ sealed class CodeMapDialog : Window
     CodeMapDialog(Window owner)
     {
         Owner = owner;
-        Title = AppInfo.AppName;
+        Title = AppInfo.DisplayName;
         Width = 900;
         Height = 640;
         ResizeMode = ResizeMode.CanResize;
@@ -124,7 +124,7 @@ sealed class CodeMapDialog : Window
             if (o.Length > 0 || n.Length > 0)
             {
                 var label = $"{(o.Length > 0 ? o : "(빈칸)")} → {(n.Length > 0 ? n : "(빈칸)")}";
-                if (MessageBox.Show(this, $"'{label}' 줄을 지울까요?", AppInfo.AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                if (MessageBox.Show(this, $"'{label}' 줄을 지울까요?", AppInfo.DisplayName, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                     return;
             }
             _rows.Children.Remove(row);
@@ -164,12 +164,12 @@ sealed class CodeMapDialog : Window
             if (o.Length == 0 && n.Length == 0) continue;
             if (o.Length == 0 || n.Length == 0)
             {
-                MessageBox.Show(this, "옛날 코드와 현재 코드를 둘 다 적어 주세요.", AppInfo.AppName);
+                MessageBox.Show(this, "옛날 코드와 현재 코드를 둘 다 적어 주세요.", AppInfo.DisplayName);
                 return;
             }
             if (nName.Length == 0)
             {
-                MessageBox.Show(this, $"현재 코드 '{n}'의 이름을 적어 주세요.", AppInfo.AppName);
+                MessageBox.Show(this, $"현재 코드 '{n}'의 이름을 적어 주세요.", AppInfo.DisplayName);
                 return;
             }
             if (oName.Length > 0) names[o] = oName;

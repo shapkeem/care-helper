@@ -51,7 +51,7 @@ public partial class App : Application
     static void Fatal(Exception ex)
     {
         var path = WriteLog(ex);
-        MessageBox.Show($"프로그램 화면을 열지 못했어요.\n\n오류 기록: {path}\n이 파일을 담당자에게 보내 주세요.", AppInfo.AppName,
+        MessageBox.Show($"프로그램 화면을 열지 못했어요.\n\n오류 기록: {path}\n이 파일을 담당자에게 보내 주세요.", AppInfo.DisplayName,
                         MessageBoxButton.OK, MessageBoxImage.Error);
         Current.Shutdown();
     }

@@ -67,7 +67,7 @@ public partial class MainWindow : Window
         {
             // 작업 중에 닫으면 크롬이 꺼져 맞광·s-care 작업이 중간에 멈춘다 (업로드면 기존 일정만 지워진 채로 끝날 수 있음)
             if (!_exiting && _api.AnyBusy() &&
-                MessageBox.Show("아직 작업 중이에요. 지금 닫으면 하던 작업이 중간에 멈춰요.\n그래도 닫을까요?", AppInfo.AppName,
+                MessageBox.Show("아직 작업 중이에요. 지금 닫으면 하던 작업이 중간에 멈춰요.\n그래도 닫을까요?", AppInfo.DisplayName,
                                 MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             {
                 e.Cancel = true;
@@ -171,9 +171,9 @@ public partial class MainWindow : Window
     }
 
     static bool Ask(string msg) =>
-        MessageBox.Show(msg, AppInfo.AppName, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+        MessageBox.Show(msg, AppInfo.DisplayName, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
 
-    static void Warn(string msg) => MessageBox.Show(msg, AppInfo.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+    static void Warn(string msg) => MessageBox.Show(msg, AppInfo.DisplayName, MessageBoxButton.OK, MessageBoxImage.Warning);
 
     static void WheelToList(object sender, MouseWheelEventArgs e)
     {
