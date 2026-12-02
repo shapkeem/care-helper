@@ -188,13 +188,15 @@ public partial class MainWindow : Window
     // ---------------------------------------------------------------- 뼈대
     void Build()
     {
-        foreach (var (key, text) in new[] { ("daily", "일일실적 점검"), ("kakao", "카톡 요청 처리"), ("conv", "제공계획서 변환"),
-                                            ("scare", "서비스 제공계획 입력"), ("counsel", "서비스 상담지 입력"), ("docs", "s-care 서류 받기") })
+        foreach (var (key, text) in new[] { ("conv", "제공계획서 변환"), ("kakao", "카톡 요청 처리"), ("results", "실적 확인"),
+                                            ("scare", "서비스 제공계획 입력"), ("counsel", "서비스 상담지 입력"), ("docs", "s-care 서류 받기"),
+                                            ("daily", "일일실적 점검") })
             NavTop.Children.Add(NavItem(key, text));
         NavBottom.Children.Add(NavItem("settings", "설정"));
         Ver.Text = $"v{AppInfo.AppVersion}";
         _pages["daily"] = PageDaily;
         _pages["kakao"] = PageKakao;
+        _pages["results"] = PageResults;
         _pages["conv"] = PageConv;
         _pages["scare"] = PageScare;
         _pages["counsel"] = PageCounsel;
@@ -250,7 +252,7 @@ public partial class MainWindow : Window
         _sOther.Set(sc.Other ? "1" : "0");
         _sGroup.Set(sc.Group);
         CsCounselor.Text = _api.CounselorSaved();
-        Show("daily");
+        Show("conv");
         _statusTimer.Tick += (_, _) => RefreshStatus();
         _statusTimer.Start();
         Dispatcher.BeginInvoke(RefreshStatus, DispatcherPriority.Background);

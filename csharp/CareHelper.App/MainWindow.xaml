@@ -76,16 +76,46 @@
                 <TextBox x:Name="KText" DockPanel.Dock="Top" Height="100" AcceptsReturn="True" TextWrapping="Wrap"
                          VerticalScrollBarVisibility="Auto" Margin="0,2,0,6"/>
                 <TextBlock x:Name="KStatus" DockPanel.Dock="Top" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
-                <!-- 실적 확인: 날짜를 골라 그날 조회 / 이 달 전체 점검·넣기 -->
-                <Border x:Name="KToday" DockPanel.Dock="Top" BorderBrush="#93C5FD" BorderThickness="2" CornerRadius="12" Padding="10,8" Margin="0,6,0,0">
+                <Border x:Name="KQ" DockPanel.Dock="Top" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="12"
+                        Padding="14,10" Margin="0,6" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock x:Name="KQText" FontSize="13" FontWeight="Bold" TextWrapping="Wrap"/>
+                        <WrapPanel x:Name="KQOpts" Margin="0,6"/>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmall}" Content="건너뛰기" Margin="6,0,0,0" Click="KSkip_Click"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmallPrimary}" Content="답하기" Margin="6,0,0,0" Click="KSend_Click"/>
+                            <TextBox x:Name="KQIn" KeyDown="KQIn_KeyDown" Height="32" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+                <RichTextBox x:Name="KLog" DockPanel.Dock="Bottom" Style="{StaticResource LogBox}" Height="92" Margin="0,8,0,0"/>
+                <Border x:Name="KHdr" DockPanel.Dock="Top" Background="{StaticResource Card}" CornerRadius="8,8,0,0" Padding="6,4" Margin="0,8,0,0">
+                    <Grid x:Name="KHdrGrid"/>
+                </Border>
+                <Border Style="{StaticResource ListBorder}" CornerRadius="0,0,10,10">
+                    <ScrollViewer x:Name="KScroll" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="KTable"/>
+                    </ScrollViewer>
+                </Border>
+            </DockPanel>
+
+            <!-- ======================== 실적 확인 ======================== -->
+            <DockPanel x:Name="PageResults" Visibility="Collapsed">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                    <Button x:Name="KTodayFill" DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Content="체크한 줄 실적 넣기" VerticalAlignment="Top"
+                            Click="KTodayFill_Click" IsEnabled="False"/>
+                    <StackPanel>
+                        <TextBlock Text="실적 확인" FontSize="22" FontWeight="Bold"/>
+                        <TextBlock Text="끝난 일정 중 실적이 없거나 시간이 다른 것을 찾아 일정 시간으로 넣어요." FontSize="13" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </DockPanel>
+                <!-- 하루 조회 / 한 달 점검 -->
+                <Border x:Name="KToday" DockPanel.Dock="Top" Background="{StaticResource Card}" CornerRadius="12" Padding="14,12">
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                <Button x:Name="KTodayFill" Style="{StaticResource BtnSmallPrimary}" Content="체크한 줄 다 실적 넣기" Click="KTodayFill_Click" IsEnabled="False"/>
-                            </StackPanel>
-                            <TextBlock x:Name="KTodayTitle" Text="실적 확인" FontSize="14" FontWeight="Bold" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="KTodayTitle" Text="하루 조회" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Width="70"/>
                             <!-- 날짜 고르기: ‹ 날짜 › 를 한 덩어리로. 가운데를 누르면 달력, 양옆은 하루씩 -->
-                            <StackPanel Orientation="Horizontal" Margin="10,0,6,0" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,6,0" VerticalAlignment="Center">
                                 <Border BorderBrush="{StaticResource Field}" BorderThickness="1" CornerRadius="15" ClipToBounds="True">
                                     <StackPanel Orientation="Horizontal">
                                         <Button x:Name="KDayPrev" Style="{StaticResource SegBtn}" Padding="11,0" Click="KDayPrev_Click" ToolTip="하루 전">
@@ -116,8 +146,9 @@
                             <Button x:Name="KTodayBtn" Style="{StaticResource BtnSmall}" Content="조회" Click="KToday_Click" Margin="0,0,6,0" HorizontalAlignment="Left"
                                     ToolTip="고른 날 이미 끝난 일정 중 실적이 없거나, 실적 시간이 일정과 10분 넘게 다른 것을 찾아요"/>
                         </DockPanel>
-                        <DockPanel DockPanel.Dock="Top" Margin="0,6,0,0">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,10,0,0">
+                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="한 달 점검" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Width="70"/>
                                 <!-- 점검할 달 고르기 + 월 전체 점검 -->
                                 <Border BorderBrush="{StaticResource Field}" BorderThickness="1" CornerRadius="15" Margin="0,0,6,0" ClipToBounds="True">
                                     <Button x:Name="KMonthPick" Style="{StaticResource SegBtn}" Padding="12,0" Click="KMonthPick_Click" ToolTip="점검할 달 고르기">
@@ -139,33 +170,16 @@
                                 <Button x:Name="KMonthBtn" Style="{StaticResource BtnSmall}" Content="월 전체 점검·넣기" Margin="0" Click="KMonth_Click"
                                         ToolTip="고른 달의 끝난 일정 중 실적이 없거나 시간이 1분이라도 다른 것을 찾아 바로 일정 시간으로 넣어요"/>
                             </StackPanel>
-                            <TextBlock x:Name="KTodaySub" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" VerticalAlignment="Center"
-                                       Text="날짜를 고르고 [조회]를 누르면 실적이 없거나 시간이 다른 일정을 보여 줘요."/>
                         </DockPanel>
-                        <ScrollViewer x:Name="KTodayScroll" MaxHeight="200" VerticalScrollBarVisibility="Auto" Margin="0,4,0,0" Visibility="Collapsed">
-                            <StackPanel x:Name="KTodayList"/>
-                        </ScrollViewer>
                     </DockPanel>
                 </Border>
-                <Border x:Name="KQ" DockPanel.Dock="Top" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="12"
-                        Padding="14,10" Margin="0,6" Visibility="Collapsed">
-                    <StackPanel>
-                        <TextBlock x:Name="KQText" FontSize="13" FontWeight="Bold" TextWrapping="Wrap"/>
-                        <WrapPanel x:Name="KQOpts" Margin="0,6"/>
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmall}" Content="건너뛰기" Margin="6,0,0,0" Click="KSkip_Click"/>
-                            <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmallPrimary}" Content="답하기" Margin="6,0,0,0" Click="KSend_Click"/>
-                            <TextBox x:Name="KQIn" KeyDown="KQIn_KeyDown" Height="32" VerticalAlignment="Center"/>
-                        </DockPanel>
-                    </StackPanel>
-                </Border>
-                <RichTextBox x:Name="KLog" DockPanel.Dock="Bottom" Style="{StaticResource LogBox}" Height="92" Margin="0,8,0,0"/>
-                <Border x:Name="KHdr" DockPanel.Dock="Top" Background="{StaticResource Card}" CornerRadius="8,8,0,0" Padding="6,4" Margin="0,8,0,0">
-                    <Grid x:Name="KHdrGrid"/>
-                </Border>
-                <Border Style="{StaticResource ListBorder}" CornerRadius="0,0,10,10">
-                    <ScrollViewer x:Name="KScroll" VerticalScrollBarVisibility="Auto">
-                        <StackPanel x:Name="KTable"/>
+                <DockPanel DockPanel.Dock="Top" Margin="0,10,0,4">
+                            <TextBlock x:Name="KTodaySub" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                       Text="날짜를 고르고 [조회]를 누르면 실적이 없거나 시간이 다른 일정을 보여 줘요."/>
+                </DockPanel>
+                <Border Style="{StaticResource ListBorder}">
+                    <ScrollViewer x:Name="KTodayScroll" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                        <StackPanel x:Name="KTodayList"/>
                     </ScrollViewer>
                 </Border>
             </DockPanel>
@@ -174,11 +188,6 @@
             <DockPanel x:Name="PageConv" Visibility="Collapsed">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-                        <Button Style="{StaticResource Btn}" Content="작업전 폴더" Margin="0,0,6,0" Click="COpenSrc_Click"/>
-                        <Button Style="{StaticResource Btn}" Content="결과 폴더" Margin="0,0,6,0" Click="COpenDst_Click"/>
-                        <Button x:Name="CLists" Style="{StaticResource Btn}" Content="명단 새로 받기" Margin="0,0,6,0" Click="CLists_Click"
-                                ToolTip="오늘 이미 받은 명단이 있어도 맞광에서 대상자리스트와 생활지원사 명단을 지금 다시 받아요"/>
-                        <Button Style="{StaticResource Btn}" Content="코드 수정" Margin="0,0,6,0" Click="CCodeMap_Click"/>
                         <Button x:Name="CStart" Style="{StaticResource BtnPrimary}" Content="변환 시작" Margin="0,0,6,0" Click="CStart_Click"/>
                         <Button x:Name="CUpload" Style="{StaticResource Btn}" Content="업로드" Click="CUpload_Click"/>
                     </StackPanel>
@@ -188,6 +197,12 @@
                                    FontSize="13" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
                     </StackPanel>
                 </DockPanel>
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
+                    <Button Style="{StaticResource BtnSmall}" Content="작업전 폴더" Margin="0,0,6,0" Click="COpenSrc_Click"/>
+                    <Button Style="{StaticResource BtnSmall}" Content="결과 폴더" Margin="0,0,6,0" Click="COpenDst_Click"/>
+                    <Button x:Name="CLists" Style="{StaticResource BtnSmall}" Content="명단 새로 받기" Click="CLists_Click"
+                            ToolTip="오늘 이미 받은 명단이 있어도 맞광에서 대상자리스트와 생활지원사 명단을 지금 다시 받아요"/>
+                </StackPanel>
                 <UniformGrid x:Name="CCards" DockPanel.Dock="Top" Rows="1" Columns="3"/>
                 <Border x:Name="CWarnBox" DockPanel.Dock="Top" Background="{StaticResource WarnBg}" CornerRadius="12" Padding="12,8" Margin="0,8,0,0" Visibility="Collapsed">
                     <TextBlock x:Name="CWarn" FontSize="12" Foreground="{StaticResource WarnFg}" TextWrapping="Wrap"/>
@@ -430,6 +445,10 @@
                     <Button Style="{StaticResource Btn}" Content="로그인 정보 지우기" Margin="8,0,0,0" Click="StDelete_Click"/>
                 </StackPanel>
                 <TextBlock x:Name="StMsg" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                <Border Height="1" Background="{StaticResource Line}" Margin="0,22,0,16"/>
+                <TextBlock Text="제공계획서 서비스 코드" FontSize="15" FontWeight="Bold"/>
+                <TextBlock Text="옛날 코드를 지금 코드로 바꾸는 목록과 코드 이름을 고쳐요." FontSize="12" Foreground="{StaticResource Muted}" Margin="0,2,0,8"/>
+                <Button Style="{StaticResource Btn}" Content="코드 수정" HorizontalAlignment="Left" Click="CCodeMap_Click"/>
             </StackPanel>
 
             <!-- 잠깐 뜨는 알림 -->
