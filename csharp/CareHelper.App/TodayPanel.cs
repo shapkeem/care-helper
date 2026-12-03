@@ -58,6 +58,7 @@ public partial class MainWindow
             Toaster(err);
             return;
         }
+        LogClear(RLog);
         TodayBusy(true);
         KTodaySub.Text = $"{day:M'/'d} 일정을 지원사마다 조회하고 있어요...";
         KTodayList.Children.Clear();
@@ -114,6 +115,7 @@ public partial class MainWindow
             Toaster(err);
             return;
         }
+        LogClear(RLog);
         TodayBusy(true);
         KTodayScroll.Visibility = Visibility.Collapsed;
         KTodaySub.Text = $"{day.Month}월 전체를 점검하고 넣는 중이에요... (진행 상황은 아래 기록에 나와요)";

@@ -275,7 +275,7 @@ public sealed class Api
         B["today"].V = true;
         Thread(async () =>
         {
-            void Log(string m) => _emit("k_log", m);
+            void Log(string m) => _emit("r_log", m);
             try
             {
                 Log($"{(day ?? DateOnly.FromDateTime(DateTime.Today)):MM'/'dd} 실적 확인 중... (지원사마다 조회해요)");
@@ -309,7 +309,7 @@ public sealed class Api
         B["today"].V = true;
         Thread(async () =>
         {
-            void Log(string m) => _emit("k_log", m);
+            void Log(string m) => _emit("r_log", m);
             string done;
             bool allOk = true;
             try
@@ -373,7 +373,7 @@ public sealed class Api
         B["today"].V = true;
         Thread(async () =>
         {
-            void Log(string m) => _emit("k_log", m);
+            void Log(string m) => _emit("r_log", m);
             int ok = 0, bad = 0;
             try
             {

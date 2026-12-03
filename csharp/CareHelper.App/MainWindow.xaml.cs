@@ -482,6 +482,9 @@ public partial class MainWindow : Window
             case "k_log":
                 LogAdd(KLog, (string)d!);
                 break;
+            case "r_log":
+                LogAdd(RLog, (string)d!);
+                break;
             case "k_question":
                 KQuestion(d as QuestionEv);
                 break;

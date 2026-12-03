@@ -177,6 +177,7 @@
                             <TextBlock x:Name="KTodaySub" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" VerticalAlignment="Center"
                                        Text="날짜를 고르고 [조회]를 누르면 실적이 없거나 시간이 다른 일정을 보여 줘요."/>
                 </DockPanel>
+                <RichTextBox x:Name="RLog" DockPanel.Dock="Bottom" Style="{StaticResource LogBox}" Height="120" Margin="0,8,0,0"/>
                 <Border Style="{StaticResource ListBorder}">
                     <ScrollViewer x:Name="KTodayScroll" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                         <StackPanel x:Name="KTodayList"/>
