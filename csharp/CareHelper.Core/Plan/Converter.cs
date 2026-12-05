@@ -162,79 +162,129 @@ public static class Converter
         }
     }
 
-    /// <summary>업로드용 엑셀 쓰기. ClosedXML 로 쓰면 goodeos 업로드가 읽다가 멈춰서 일반 엑셀 꼴로 직접 쓴다.</summary>
-    public static void WriteRows(string path, IEnumerable<object?[]> rows, ISet<int>? redRows = null) =>
-        CareHelper.Excel.PlainXlsx.Write(path, rows, redRows: redRows);
+    /// <summary>업로드용 엑셀 쓰기. ClosedXML 로 쓰면 goodeos 업로드가 읽다가 멈춰서 일반 엑셀 꼴로 직접 쓴다.
+    /// look 은 오류 파일 모양 (업로드용은 null).</summary>
+    public static void WriteRows(string path, IEnumerable<object?[]> rows, CareHelper.Excel.XlsxLook? look = null) =>
+        CareHelper.Excel.PlainXlsx.Write(path, rows, look: look);
 
     public const string ReasonHeader = "오류 사유";
+    /// <summary>오류 파일 칸 너비 (표준 13칸 + 사유)</summary>
+    static readonly double[] ErrorFileWidths = { 11, 7, 7, 7, 7, 9, 11, 5, 9, 11, 5, 8, 8, 46 };
 
-    /// <summary>서비스코드 → "서비스 이름(코드)". 코드표에 없으면 코드 그대로.</summary>
-    static string SvcName(object? v)
+    /// <summary>서비스코드 → 짧은 이름 ('-'·'(' 앞까지: 1A102 → 방문). 코드표에 없으면 코드 그대로.</summary>
+    public static string SvcShort(object? v)
     {
         var code = PlanValues.CleanServiceCode(DisplayValue(v));
-        return ServiceCodes.TryGetValue(code, out var n) ? $"{n}({code})" : $"'{DisplayValue(v)}'";
+        if (!ServiceCodes.TryGetValue(code, out var n)) return $"'{DisplayValue(v)}'";
+        int cut = n.IndexOfAny(new[] { '-', '(' });
+        return (cut > 0 ? n[..cut] : n).Trim();
     }
 
-    /// <summary>오류 줄 옆에 적을 자세한 사유: 그 줄의 오류마다 [칸] 내용 + 지금 값 + 참고(겹치는 일정·빈 시간·추천 시간).
-    /// 글 속 'N행'은 원본 줄 번호 대신 저장한 파일의 줄 번호로 바꾼다 (outRow: 원본 줄 번호 → 저장 파일 줄 번호).</summary>
-    public static Dictionary<int, string> ErrorReasons(FileJob job, IReadOnlyDictionary<int, int> outRow)
+    /// <summary>오류 줄 옆에 적을 짧은 사유 (오류 하나에 한 문장, 여러 개면 줄을 바꿔 적음)와 겹치는 상대 줄들.
+    /// 글 속 'N행'은 저장한 오류 파일의 줄 번호다 (outRow: 원본 줄 번호 → 저장 파일 줄 번호).</summary>
+    public static (Dictionary<int, string> Reasons, HashSet<int> Pairs) ErrorReasons(FileJob job, IReadOnlyDictionary<int, int> outRow)
     {
         var idx = new Dictionary<int, int>();
         for (int i = 0; i < job.RowNums.Count; i++) idx[job.RowNums[i]] = i;
-        string Re(string t) => Regex.Replace(t, @"(\d+)행", m =>
-            int.TryParse(m.Groups[1].Value, out var n) && outRow.TryGetValue(n, out var o) ? $"{o}행" : m.Value);
+        string Out(int srcRow) => outRow.TryGetValue(srcRow, out var o) ? $"{o}행" : $"{srcRow}행";
+        string Re(string t) => Regex.Replace(t, @"(\d+)행", m => int.TryParse(m.Groups[1].Value, out var n) ? Out(n) : m.Value);
         var byRow = new Dictionary<int, List<string>>();
+        var pairs = new HashSet<int>();
         foreach (var msg in job.Errors)
         {
             int row, col = -1;
             if (job.ErrorCells.TryGetValue(msg, out var cell)) (row, col) = cell;
             else if (SplitRow(msg).Row is int n && idx.TryGetValue(n, out var r0)) row = r0;
             else continue;
-            var parts = new List<string>();
-            var field = col >= 0 && col < StandardHeaders.Length ? StandardHeaders[col] : null;
-            var text = SplitRow(msg).Text.Trim();
-            parts.Add(field != null ? $"[{field}] {text}" : text);
-            if (col >= 0 && col < job.Grid[row].Length && col != ColStart && col != ColEnd)
-                parts.Add($"지금 값: '{DisplayValue(job.Grid[row][col])}'");
-            try
-            {
-                if (col == ColEnd && TimeInfo(job, row) is string ti) parts.Add(ti);
-                if (col == ColStart)
-                {
-                    var st = NormalizeTime(job.Grid[row][ColStart]);
-                    var en = NormalizeTime(job.Grid[row][ColEnd]);
-                    if (st != null && en != null) parts.Add($"지금 {st}~{en} ({TimeToMinutes(en) - TimeToMinutes(st)}분)");
-                    if (Overlaps(job, row) && st != null && en != null)
-                    {
-                        int S = TimeToMinutes(st), E = TimeToMinutes(en);
-                        parts.Add($"이 일정: {NormStr(job.Grid[row][ColName])} {SvcName(job.Grid[row][ColCode])} {Hm(S)}~{Hm(E)}");
-                        foreach (var o in SameWorkerDay(job, row).Where(o => S < o.E + Gap && o.S < E + Gap).OrderBy(o => o.S))
-                        {
-                            int ov = Math.Min(E, o.E) - Math.Max(S, o.S);
-                            var how = ov > 0 ? $"{ov}분 겹침" : "겹치진 않지만 사이에 1분 간격이 없음";
-                            parts.Add($"겹치는 일정: {job.RowNums[o.Row]}행 {NormStr(job.Grid[o.Row][ColName])} " +
-                                      $"{SvcName(job.Grid[o.Row][ColCode])} {Hm(o.S)}~{Hm(o.E)} → {how}");
-                        }
-                        var free = FreeSlotList(job, row).Where(x => x.B < 24 * 60 - 1).Select(x => $"{Hm(x.A)}~{Hm(x.B)}").ToList();
-                        if (free.Count > 0) parts.Add("그 날 빈 시간: " + string.Join(", ", free));
-                    }
-                    else
-                    {
-                        parts.Add($"전화는 보통 {MaxPhoneMinutes}분 안쪽인데 더 길게 적혀 있어요");
-                        var pg = PhoneGuesses(job, row);
-                        if (pg.Count > 0) parts.Add("추천 시간: " + string.Join(", ", pg));
-                    }
-                    if (FitSlot(job, row) is string fit) parts.Add($"가장 가까운 빈 자리: {fit}");
-                }
-                if (col == ColName && job.BeneficiaryIndex is { Count: > 0 })
-                    parts.Add($"{job.WorkerName} 선생님 담당 대상자 명단에서 이름·생년월일이 맞는 분을 찾지 못했어요");
-            }
-            catch { /* 참고 글을 못 만들어도 오류 내용은 적는다 */ }
+            string text;
+            try { text = ShortReason(job, row, col, msg, Out, pairs); }
+            catch { text = ""; }
+            if (text.Length == 0) text = Re(Regex.Replace(SplitRow(msg).Text.Trim(), @"\s*—.*$", ""));
             if (!byRow.TryGetValue(row, out var l)) byRow[row] = l = new();
-            l.Add(Re(string.Join(" · ", parts)));
+            l.Add(text);
         }
-        return byRow.ToDictionary(kv => kv.Key, kv => kv.Value.Count == 1 ? kv.Value[0]
-            : string.Join("  ", kv.Value.Select((t, k) => $"{k + 1}) {t}")));
+        pairs.ExceptWith(byRow.Keys);
+        return (byRow.ToDictionary(kv => kv.Key, kv => string.Join("\n", kv.Value)), pairs);
+    }
+
+    static string ShortReason(FileJob job, int row, int col, string msg, Func<int, string> outRow, HashSet<int> pairs)
+    {
+        var text = SplitRow(msg).Text;
+        var g = job.Grid[row];
+        Match m;
+        if (col == ColStart && text.Contains("똑같은 일정이 두 번") && (m = Regex.Match(text, @"(\d+)행과 똑같은")).Success)
+            return $"{outRow(int.Parse(m.Groups[1].Value))}과 똑같은 일정이 두 번 있음 (하나 지우기)";
+        if (col == ColStart && (m = Regex.Match(text, @"전화 \S+ — (\d+)분이라")).Success)
+            return $"전화가 {m.Groups[1].Value}분 (보통 {MaxPhoneMinutes}분 안쪽)";
+        if ((col == ColStart || col == ColEnd) && text.Contains("시간으로 읽을 수 없음"))
+            return $"{StandardHeaders[col]} '{DisplayValue(g[col])}'을(를) 시간으로 못 읽음";
+        if (col == ColStart && Overlaps(job, row))
+        {
+            var st = NormalizeTime(g[ColStart]);
+            var en = NormalizeTime(g[ColEnd]);
+            if (st == null || en == null) return "";
+            int S = TimeToMinutes(st), E = TimeToMinutes(en);
+            var hits = SameWorkerDay(job, row).Where(o => S < o.E + Gap && o.S < E + Gap).OrderBy(o => o.S).ToList();
+            var lines = new List<string> { $"{SvcShort(g[ColCode])} {Hm(S)}~{Hm(E)}이 같은 날 일정 {hits.Count}개와 겹침" };
+            foreach (var o in hits)
+            {
+                pairs.Add(o.Row);
+                int ov = Math.Min(E, o.E) - Math.Max(S, o.S);
+                lines.Add($"· {outRow(job.RowNums[o.Row])} {NormStr(job.Grid[o.Row][ColName])} {SvcShort(job.Grid[o.Row][ColCode])} " +
+                          $"{Hm(o.S)}~{Hm(o.E)} ({(ov > 0 ? $"{ov}분 겹침" : "사이 1분 간격 없음")})");
+            }
+            return string.Join("\n", lines);
+        }
+        if (col == ColEnd && (m = Regex.Match(text, @"계획시간이 (\d+)분으로 (\d+)분 미만")).Success)
+            return $"{SvcShort(g[ColCode])} 계획시간 {m.Groups[1].Value}분 → {m.Groups[2].Value}분 이상 필요";
+        if (col == ColCode && text.Contains("일반군인데"))
+            return $"일반군인데 {SvcShort(g[ColCode])}({PlanValues.CleanServiceCode(DisplayValue(g[ColCode]))})이 들어감";
+        if (col == ColCode && (m = Regex.Match(text, @"서비스코드 '([^']*)' 코드표에 없음")).Success)
+            return $"서비스코드 '{m.Groups[1].Value}'가 코드표에 없음";
+        if (col == ColCode && text.Contains("서비스코드 없음"))
+            return "서비스코드가 비어 있음";
+        if (col == ColName && (m = Regex.Match(text, @"대상자 '([^']*)' 대상자리스트에 없음")).Success)
+            return $"'{m.Groups[1].Value}'이(가) 담당 대상자 명단에 없음";
+        if (col == ColWorker)
+            return "생활지원사명이 비어 있음";
+        if (col == ColDate && (m = Regex.Match(text, @"서비스일자 '([^']*)'는 날짜가 아님")).Success)
+            return $"서비스일자 '{m.Groups[1].Value}'가 날짜가 아님 (20261204처럼 8자리)";
+        if (col == ColDate && (m = Regex.Match(text, @"서비스일자 (\S+)가 파일의 다른 날짜들\(([^)]*) 무렵\)")).Success)
+            return $"서비스일자 {m.Groups[1].Value}가 다른 날짜들({m.Groups[2].Value} 무렵)과 동떨어짐";
+        if (col == ColDate && (m = Regex.Match(text, @"(\S+) 일정이 서비스 기간\(([^)]*)\) 밖")).Success)
+            return $"{m.Groups[1].Value} 일정이 서비스 기간({m.Groups[2].Value}) 밖";
+        return "";
+    }
+
+    /// <summary>변환한 파일 하나를 쓴다. 따로 빼는 파일(오류 남음): 오류 줄은 주황(60%), 겹치는 상대 줄은 연한 주황(80%), 옆 칸에 짧은 사유.</summary>
+    public static void WriteJob(FileJob job, string outPath)
+    {
+        bool hasErr = job.Errors.Count > 0;
+        var head = StandardHeaders.Cast<object?>().ToList();
+        if (hasErr) head.Add(ReasonHeader);
+        var rows = new List<object?[]> { head.ToArray() };
+        var outRow = new Dictionary<int, int>();
+        for (int i = 0, n = 2; i < job.Grid.Count; i++)
+            if (!job.DroppedRows.ContainsKey(i)) outRow[job.RowNums[i]] = n++;
+        var (reasons, pairs) = hasErr ? ErrorReasons(job, outRow) : (new Dictionary<int, string>(), new HashSet<int>());
+        var look = hasErr ? new CareHelper.Excel.XlsxLook { ReasonCol = StandardHeaders.Length, Widths = ErrorFileWidths } : null;
+        for (int i = 0; i < job.Grid.Count; i++)
+        {
+            if (job.DroppedRows.ContainsKey(i)) continue;
+            if (reasons.TryGetValue(i, out var why))
+            {
+                look!.RowKinds[rows.Count] = 1;
+                look.Lines[rows.Count] = why.Split('\n').Length;
+                var r = new object?[StandardHeaders.Length + 1];
+                Array.Copy(job.Grid[i], r, Math.Min(job.Grid[i].Length, StandardHeaders.Length));
+                r[StandardHeaders.Length] = why;
+                rows.Add(r);
+                continue;
+            }
+            if (pairs.Contains(i)) look!.RowKinds[rows.Count] = 2;
+            rows.Add(job.Grid[i]);
+        }
+        WriteRows(outPath, rows, look);
     }
 
     /// <summary>오류가 난 줄 번호들 (오류 칸 위치, 없으면 문구의 'N행'으로 찾고, 못 찾는 오류는 건너뜀).</summary>
@@ -1089,31 +1139,8 @@ public static class Converter
 
             try
             {
-                // 따로 빼는 파일(오류 남음)은 오류 줄 배경을 빨갛게 칠하고 옆 칸에 자세한 사유를 적는다
-                bool hasErr = job.Errors.Count > 0;
-                var head = StandardHeaders.Cast<object?>().ToList();
-                if (hasErr) head.Add(ReasonHeader);
-                var rows = new List<object?[]> { head.ToArray() };
-                var outRow = new Dictionary<int, int>();
-                for (int i = 0, n = 2; i < job.Grid.Count; i++)
-                    if (!job.DroppedRows.ContainsKey(i)) outRow[job.RowNums[i]] = n++;
-                var reasons = hasErr ? ErrorReasons(job, outRow) : new Dictionary<int, string>();
-                var red = new HashSet<int>();
-                for (int i = 0; i < job.Grid.Count; i++)
-                {
-                    if (job.DroppedRows.ContainsKey(i)) continue;
-                    if (reasons.TryGetValue(i, out var why))
-                    {
-                        red.Add(rows.Count);
-                        var r = new object?[StandardHeaders.Length + 1];
-                        Array.Copy(job.Grid[i], r, Math.Min(job.Grid[i].Length, StandardHeaders.Length));
-                        r[StandardHeaders.Length] = why;
-                        rows.Add(r);
-                    }
-                    else rows.Add(job.Grid[i]);
-                }
                 var outPath = UniqueTargetPath(targetFolder, OutputBaseName(job));
-                WriteRows(outPath, rows, red.Count > 0 ? red : null);
+                WriteJob(job, outPath);
                 var outStem = Path.GetFileNameWithoutExtension(outPath);
                 if (job.Errors.Count > 0)
                     log($"  -> [{outStem}] 저장 완료 (오류 {job.Errors.Count}건 - 통합본에서 제외)");

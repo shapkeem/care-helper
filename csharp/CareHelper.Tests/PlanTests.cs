@@ -47,42 +47,41 @@ public class PlanTests
     }
 
     [Fact]
-    public void ErrorRowsAreRed()
+    public void ErrorFileLook()
     {
-        // 따로 빼는 파일의 오류 줄은 배경만 빨갛게, 나머지 줄은 그대로
-        var job = Job(new List<object?[]> { Row(20261201), Row(20261202), Row(20261203) });
-        job.Error(1, ColDate, "3행 홍길동 오류");
-        Assert.Equal(new HashSet<int> { 1 }, Converter.ErrorRowSet(job));
+        // 오류 줄은 주황(60%), 겹치는 상대 줄은 연한 주황(80%), 사유 칸은 칠하지 않고 줄바꿈, 머리줄 굵게·고정
+        object?[] R(string a, string b, string code, string nm) => new object?[] { 20261201L, a, b, null, null, nm, 19441217L, "여", "나종순", 19700101L, "여", code, "0002" };
+        var job = Job(new List<object?[]> { R("0900", "1000", "1A102", "가"), R("1030", "1040", "12101", "다"), R("0930", "1030", "1A102", "나") });
+        job.Error(2, ColStart, "4행 나 겹침");
+        var (why, pairs) = Converter.ErrorReasons(job, new Dictionary<int, int> { [2] = 2, [3] = 3, [4] = 4 });
+        Assert.Equal("방문 0930~1030이 같은 날 일정 2개와 겹침\n· 2행 가 방문 0900~1000 (30분 겹침)\n· 3행 다 전화 1030~1040 (사이 1분 간격 없음)", why[2]);
+        Assert.Equal(new HashSet<int> { 0, 1 }, pairs);
+
+        var look = new XlsxLook { ReasonCol = 13, Widths = new double[] { 11, 7 } };
+        look.RowKinds[1] = 2; look.RowKinds[3] = 1; look.Lines[3] = 3;
+        var bad = R("0930", "1030", "1A102", "나").Append(why[2]).ToArray();
         var p = Path.Combine(Directory.CreateTempSubdirectory().FullName, "오류(홍길동).xlsx");
-        var head = StandardHeaders.Cast<object?>().ToArray();
-        Converter.WriteRows(p, new List<object?[]> { head, Row(20261201), Row(20261202), Row(20261203) }, new HashSet<int> { 2 });
+        Converter.WriteRows(p, new List<object?[]> { StandardHeaders.Cast<object?>().Append("오류 사유").ToArray(),
+            R("0900", "1000", "1A102", "가"), R("1030", "1040", "12101", "다"), bad }, look);
         using var wb = new XLWorkbook(p);
         var ws = wb.Worksheet(1);
-        var red = XLColor.FromArgb(255, 255, 0, 0);
-        Assert.Equal(XLFillPatternValues.Solid, ws.Cell(3, 1).Style.Fill.PatternType);
-        Assert.Equal(red, ws.Cell(3, 1).Style.Fill.BackgroundColor);
-        Assert.Equal(red, ws.Cell(3, 6).Style.Fill.BackgroundColor);
-        Assert.Equal(red, ws.Cell(3, 4).Style.Fill.BackgroundColor); // 빈 칸도 빨갛게
-        Assert.Equal(XLFontUnderlineValues.None, ws.Cell(3, 1).Style.Font.Underline);
-        Assert.Equal(XLFillPatternValues.None, ws.Cell(2, 1).Style.Fill.PatternType);
-        Assert.Equal(XLFillPatternValues.None, ws.Cell(1, 1).Style.Fill.PatternType);
+        Assert.Equal(XLColor.FromArgb(255, 0xF6, 0xC6, 0xAD), ws.Cell(4, 1).Style.Fill.BackgroundColor);
+        Assert.Equal(XLColor.FromArgb(255, 0xF6, 0xC6, 0xAD), ws.Cell(4, 4).Style.Fill.BackgroundColor); // 빈 칸도
+        Assert.Equal(XLColor.FromArgb(255, 0xFA, 0xE2, 0xD6), ws.Cell(2, 6).Style.Fill.BackgroundColor);
+        Assert.Equal(XLFillPatternValues.None, ws.Cell(3, 1).Style.Fill.PatternType);
+        Assert.Equal(XLFillPatternValues.None, ws.Cell(4, 14).Style.Fill.PatternType);
+        Assert.True(ws.Cell(4, 14).Style.Alignment.WrapText);
+        Assert.Equal(why[2], ws.Cell(4, 14).GetString());
+        Assert.True(ws.Cell(1, 1).Style.Font.Bold);
+        Assert.Equal(1, ws.SheetView.SplitRow);
+        Assert.True(ws.Column(1).Width > 9);
 
-        // 사유: 칸 이름·내용·지금 값, 원본 줄 번호는 저장 파일 줄 번호로
-        var job2 = Job(new List<object?[]> { Row(20261201), Row(20261202, "없는분"), Row(20261203) }, new List<int> { 5, 6, 7 });
-        job2.Error(1, ColName, "6행 대상자 '없는분' 대상자리스트에 없음 (5행 참고)");
-        var why = Converter.ErrorReasons(job2, new Dictionary<int, int> { [5] = 2, [6] = 3, [7] = 4 });
-        Assert.Equal(new[] { 1 }, why.Keys);
-        Assert.Equal("[대상자명] 대상자 '없는분' 대상자리스트에 없음 (2행 참고) · 지금 값: '없는분'", why[1]);
-
-        // 시간 겹침: 서비스 이름과 몇 분 겹치는지
-        object?[] R(string a, string b, string code, string nm) => new object?[] { 20261201L, a, b, null, null, nm, 19441217L, "여", "나종순", 19700101L, "여", code, "0002" };
-        var job3 = Job(new List<object?[]> { R("0900", "1000", "1A102", "가"), R("0930", "1030", "1A102", "나") });
-        job3.Error(1, ColStart, "3행 나 겹침");
-        var w3 = Converter.ErrorReasons(job3, new Dictionary<int, int> { [2] = 2, [3] = 3 })[1];
-        var nm = ServiceCodes["1A102"];
-        Assert.Contains($"이 일정: 나 {nm}(1A102) 0930~1030", w3);
-        Assert.Contains($"겹치는 일정: 2행 가 {nm}(1A102) 0900~1000 → 30분 겹침", w3);
-        Assert.Equal(20261202L, Convert.ToInt64(ws.Cell(3, 1).Value.GetNumber()));
+        // 다른 오류는 짧은 한 문장, 원본 줄 번호는 저장 파일 줄 번호로
+        var job2 = Job(new List<object?[]> { Row(20261201), Row(20261202, "없는분") }, new List<int> { 5, 6 });
+        job2.Error(1, ColName, "6행 대상자 '없는분' 대상자리스트에 없음");
+        job2.Error(1, ColCode, "6행 서비스코드 '1A1O2' 코드표에 없음");
+        var (w2, _) = Converter.ErrorReasons(job2, new Dictionary<int, int> { [5] = 2, [6] = 3 });
+        Assert.Equal("'없는분'이(가) 담당 대상자 명단에 없음\n서비스코드 '1A1O2'가 코드표에 없음", w2[1]);
     }
 
     [Fact]

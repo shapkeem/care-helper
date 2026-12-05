@@ -32,8 +32,8 @@ public static class PlainXlsx
     static string Num(double d) => d.ToString("R", CultureInfo.InvariantCulture);
 
     /// <summary>rows 를 첫 시트("Sheet")에 쓴다. 글자는 글자, 숫자는 숫자 ("0900" 은 글자로 남는다).
-    /// redRows 에 든 줄(rows 안 순서, 0부터)은 칸 배경을 빨갛게 칠한다.</summary>
-    public static void Write(string path, IEnumerable<object?[]> rows, string sheetName = "Sheet", ISet<int>? redRows = null)
+    /// look 이 있으면 (오류 파일) 머리줄·칸 너비·줄 색·사유 칸 모양을 입힌다. 없으면 서식 없이 값만 (업로드용).</summary>
+    public static void Write(string path, IEnumerable<object?[]> rows, string sheetName = "Sheet", XlsxLook? look = null)
     {
         var strings = new List<string>();
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -53,15 +53,27 @@ public static class PlainXlsx
         foreach (var row in rows)
         {
             r++;
-            var st = redRows != null && redRows.Contains(r - 1) ? " s=\"1\"" : "";
-            sheet.Append($"<row r=\"{r}\">");
-            for (int c = 0; c < row.Length; c++)
+            int kind = 0;
+            int lines = 1;
+            if (look != null)
             {
-                var v = row[c];
+                if (r == 1) kind = 3;
+                else look.RowKinds.TryGetValue(r - 1, out kind);
+                look.Lines.TryGetValue(r - 1, out lines);
+            }
+            var ht = look == null ? "" : r == 1 ? " ht=\"33\" customHeight=\"1\""
+                : lines > 1 ? $" ht=\"{Num(16.5 * lines + 3)}\" customHeight=\"1\"" : "";
+            sheet.Append($"<row r=\"{r}\"{ht}>");
+            int width = look != null && kind is 1 or 2 ? Math.Max(row.Length, look.ReasonCol) : row.Length;
+            for (int c = 0; c < width; c++)
+            {
+                var v = c < row.Length ? row[c] : null;
                 var refName = Col(c) + r;
+                // 사유 칸은 줄 색 없이 줄바꿈·위 맞춤
+                var st = look == null ? "" : kind == 3 ? " s=\"3\"" : c == look.ReasonCol ? " s=\"4\"" : kind is 1 or 2 ? $" s=\"{kind}\"" : "";
                 if (v == null)
                 {
-                    if (st != "") sheet.Append($"<c r=\"{refName}\"{st}/>"); // 빈 칸도 같이 칠한다
+                    if (st != "" && kind != 3) sheet.Append($"<c r=\"{refName}\"{st}/>"); // 빈 칸도 같이 칠한다
                     continue;
                 }
                 switch (v)
@@ -136,15 +148,7 @@ public static class PlainXlsx
             "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>" +
             "<Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings\" Target=\"sharedStrings.xml\"/>" +
             "</Relationships>");
-        Put("xl/styles.xml", Head +
-            $"<styleSheet xmlns=\"{Ns}\"><fonts count=\"1\"><font><sz val=\"11\"/><name val=\"맑은 고딕\"/></font></fonts>" +
-            "<fills count=\"3\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill>" +
-            "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFF0000\"/><bgColor indexed=\"64\"/></patternFill></fill></fills>" +
-            "<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>" +
-            "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>" +
-            "<cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
-            "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"2\" borderId=\"0\" xfId=\"0\" applyFill=\"1\"/></cellXfs>" +
-            "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>");
+        Put("xl/styles.xml", Head + (look == null ? PlainStyles : LookStyles));
         var ss = new StringBuilder();
         ss.Append($"<sst xmlns=\"{Ns}\" count=\"{strings.Count}\" uniqueCount=\"{strings.Count}\">");
         foreach (var s in strings)
@@ -153,6 +157,57 @@ public static class PlainXlsx
         ss.Append("</sst>");
         Put("xl/sharedStrings.xml", Head + ss);
         Put("xl/worksheets/sheet1.xml", Head +
-            $"<worksheet xmlns=\"{Ns}\" xmlns:r=\"{RelNs}\"><dimension ref=\"{dim}\"/><sheetData>{sheet}</sheetData></worksheet>");
+            $"<worksheet xmlns=\"{Ns}\" xmlns:r=\"{RelNs}\"><dimension ref=\"{dim}\"/>{Views(look)}<sheetData>{sheet}</sheetData></worksheet>");
     }
+
+    static readonly string PlainStyles =
+        $"<styleSheet xmlns=\"{Ns}\"><fonts count=\"1\"><font><sz val=\"11\"/><name val=\"맑은 고딕\"/></font></fonts>" +
+        "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
+        "<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>" +
+        "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>" +
+        "<cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs>" +
+        "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>";
+
+    /// <summary>오류 파일 서식: 0 보통, 1 오류 줄(주황 60% 밝게), 2 겹치는 상대 줄(주황 80% 밝게), 3 머리줄(굵게·가운데·밑줄선), 4 사유 칸(줄바꿈·위)</summary>
+    static readonly string LookStyles =
+        $"<styleSheet xmlns=\"{Ns}\"><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"맑은 고딕\"/></font>" +
+        "<font><b/><sz val=\"11\"/><name val=\"맑은 고딕\"/></font></fonts>" +
+        "<fills count=\"4\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill>" +
+        "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFF6C6AD\"/><bgColor indexed=\"64\"/></patternFill></fill>" +
+        "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFAE2D6\"/><bgColor indexed=\"64\"/></patternFill></fill></fills>" +
+        "<borders count=\"2\"><border><left/><right/><top/><bottom/><diagonal/></border>" +
+        "<border><left/><right/><top/><bottom style=\"thin\"><color rgb=\"FFBFBFBF\"/></bottom><diagonal/></border></borders>" +
+        "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>" +
+        "<cellXfs count=\"5\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
+        "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"2\" borderId=\"0\" xfId=\"0\" applyFill=\"1\" applyAlignment=\"1\"><alignment vertical=\"top\"/></xf>" +
+        "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"3\" borderId=\"0\" xfId=\"0\" applyFill=\"1\"/>" +
+        "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyBorder=\"1\" applyAlignment=\"1\">" +
+        "<alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" +
+        "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment vertical=\"top\" wrapText=\"1\"/></xf></cellXfs>" +
+        "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>";
+
+    /// <summary>오류 파일: 머리줄 고정 + 칸 너비</summary>
+    static string Views(XlsxLook? look)
+    {
+        if (look == null) return "";
+        var sb = new StringBuilder("<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/>" +
+                                   "<selection pane=\"bottomLeft\" activeCell=\"A2\" sqref=\"A2\"/></sheetView></sheetViews>");
+        if (look.Widths.Length > 0)
+        {
+            sb.Append("<cols>");
+            for (int c = 0; c < look.Widths.Length; c++)
+                sb.Append($"<col min=\"{c + 1}\" max=\"{c + 1}\" width=\"{Num(look.Widths[c])}\" customWidth=\"1\"/>");
+            sb.Append("</cols>");
+        }
+        return sb.ToString();
+    }
+}
+
+/// <summary>오류 파일 모양. 줄 번호는 rows 안 순서(0 = 머리줄).</summary>
+public sealed class XlsxLook
+{
+    public Dictionary<int, int> RowKinds = new(); // 1 오류 줄, 2 겹치는 상대 줄
+    public Dictionary<int, int> Lines = new();    // 사유 글 줄 수 (줄 높이)
+    public int ReasonCol = -1;                    // 사유 칸 (0부터)
+    public double[] Widths = Array.Empty<double>();
 }
