@@ -66,6 +66,22 @@ public class PlanTests
         Assert.Equal(XLFontUnderlineValues.None, ws.Cell(3, 1).Style.Font.Underline);
         Assert.Equal(XLFillPatternValues.None, ws.Cell(2, 1).Style.Fill.PatternType);
         Assert.Equal(XLFillPatternValues.None, ws.Cell(1, 1).Style.Fill.PatternType);
+
+        // 사유: 칸 이름·내용·지금 값, 원본 줄 번호는 저장 파일 줄 번호로
+        var job2 = Job(new List<object?[]> { Row(20261201), Row(20261202, "없는분"), Row(20261203) }, new List<int> { 5, 6, 7 });
+        job2.Error(1, ColName, "6행 대상자 '없는분' 대상자리스트에 없음 (5행 참고)");
+        var why = Converter.ErrorReasons(job2, new Dictionary<int, int> { [5] = 2, [6] = 3, [7] = 4 });
+        Assert.Equal(new[] { 1 }, why.Keys);
+        Assert.Equal("[대상자명] 대상자 '없는분' 대상자리스트에 없음 (2행 참고) · 지금 값: '없는분'", why[1]);
+
+        // 시간 겹침: 서비스 이름과 몇 분 겹치는지
+        object?[] R(string a, string b, string code, string nm) => new object?[] { 20261201L, a, b, null, null, nm, 19441217L, "여", "나종순", 19700101L, "여", code, "0002" };
+        var job3 = Job(new List<object?[]> { R("0900", "1000", "1A102", "가"), R("0930", "1030", "1A102", "나") });
+        job3.Error(1, ColStart, "3행 나 겹침");
+        var w3 = Converter.ErrorReasons(job3, new Dictionary<int, int> { [2] = 2, [3] = 3 })[1];
+        var nm = ServiceCodes["1A102"];
+        Assert.Contains($"이 일정: 나 {nm}(1A102) 0930~1030", w3);
+        Assert.Contains($"겹치는 일정: 2행 가 {nm}(1A102) 0900~1000 → 30분 겹침", w3);
         Assert.Equal(20261202L, Convert.ToInt64(ws.Cell(3, 1).Value.GetNumber()));
     }
 
