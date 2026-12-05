@@ -31,8 +31,9 @@ public static class PlainXlsx
 
     static string Num(double d) => d.ToString("R", CultureInfo.InvariantCulture);
 
-    /// <summary>rows 를 첫 시트("Sheet")에 쓴다. 글자는 글자, 숫자는 숫자 ("0900" 은 글자로 남는다).</summary>
-    public static void Write(string path, IEnumerable<object?[]> rows, string sheetName = "Sheet")
+    /// <summary>rows 를 첫 시트("Sheet")에 쓴다. 글자는 글자, 숫자는 숫자 ("0900" 은 글자로 남는다).
+    /// redRows 에 든 줄(rows 안 순서, 0부터)은 빨간 글자에 빨간 밑줄로 쓴다.</summary>
+    public static void Write(string path, IEnumerable<object?[]> rows, string sheetName = "Sheet", ISet<int>? redRows = null)
     {
         var strings = new List<string>();
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -52,6 +53,7 @@ public static class PlainXlsx
         foreach (var row in rows)
         {
             r++;
+            var st = redRows != null && redRows.Contains(r - 1) ? " s=\"1\"" : "";
             sheet.Append($"<row r=\"{r}\">");
             for (int c = 0; c < row.Length; c++)
             {
@@ -61,25 +63,25 @@ public static class PlainXlsx
                 switch (v)
                 {
                     case string s:
-                        sheet.Append($"<c r=\"{refName}\" t=\"s\"><v>{Str(s)}</v></c>");
+                        sheet.Append($"<c r=\"{refName}\"{st} t=\"s\"><v>{Str(s)}</v></c>");
                         break;
                     case bool b:
-                        sheet.Append($"<c r=\"{refName}\" t=\"b\"><v>{(b ? 1 : 0)}</v></c>");
+                        sheet.Append($"<c r=\"{refName}\"{st} t=\"b\"><v>{(b ? 1 : 0)}</v></c>");
                         break;
                     case long or int or short or byte:
-                        sheet.Append($"<c r=\"{refName}\"><v>{Convert.ToInt64(v).ToString(CultureInfo.InvariantCulture)}</v></c>");
+                        sheet.Append($"<c r=\"{refName}\"{st}><v>{Convert.ToInt64(v).ToString(CultureInfo.InvariantCulture)}</v></c>");
                         break;
                     case double or float or decimal:
-                        sheet.Append($"<c r=\"{refName}\"><v>{Num(Convert.ToDouble(v))}</v></c>");
+                        sheet.Append($"<c r=\"{refName}\"{st}><v>{Num(Convert.ToDouble(v))}</v></c>");
                         break;
                     case DateTime dt:
-                        sheet.Append($"<c r=\"{refName}\"><v>{Num(dt.ToOADate())}</v></c>");
+                        sheet.Append($"<c r=\"{refName}\"{st}><v>{Num(dt.ToOADate())}</v></c>");
                         break;
                     case DateOnly d0:
-                        sheet.Append($"<c r=\"{refName}\"><v>{Num(d0.ToDateTime(TimeOnly.MinValue).ToOADate())}</v></c>");
+                        sheet.Append($"<c r=\"{refName}\"{st}><v>{Num(d0.ToDateTime(TimeOnly.MinValue).ToOADate())}</v></c>");
                         break;
                     default:
-                        sheet.Append($"<c r=\"{refName}\" t=\"s\"><v>{Str(v.ToString() ?? "")}</v></c>");
+                        sheet.Append($"<c r=\"{refName}\"{st} t=\"s\"><v>{Str(v.ToString() ?? "")}</v></c>");
                         break;
                 }
                 maxCol = Math.Max(maxCol, c + 1);
@@ -131,11 +133,13 @@ public static class PlainXlsx
             "<Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings\" Target=\"sharedStrings.xml\"/>" +
             "</Relationships>");
         Put("xl/styles.xml", Head +
-            $"<styleSheet xmlns=\"{Ns}\"><fonts count=\"1\"><font><sz val=\"11\"/><name val=\"맑은 고딕\"/></font></fonts>" +
+            $"<styleSheet xmlns=\"{Ns}\"><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"맑은 고딕\"/></font>" +
+            "<font><u/><sz val=\"11\"/><color rgb=\"FFFF0000\"/><name val=\"맑은 고딕\"/></font></fonts>" +
             "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
             "<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>" +
             "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>" +
-            "<cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs>" +
+            "<cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
+            "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/></cellXfs>" +
             "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>");
         var ss = new StringBuilder();
         ss.Append($"<sst xmlns=\"{Ns}\" count=\"{strings.Count}\" uniqueCount=\"{strings.Count}\">");

@@ -163,7 +163,20 @@ public static class Converter
     }
 
     /// <summary>업로드용 엑셀 쓰기. ClosedXML 로 쓰면 goodeos 업로드가 읽다가 멈춰서 일반 엑셀 꼴로 직접 쓴다.</summary>
-    public static void WriteRows(string path, IEnumerable<object?[]> rows) => CareHelper.Excel.PlainXlsx.Write(path, rows);
+    public static void WriteRows(string path, IEnumerable<object?[]> rows, ISet<int>? redRows = null) =>
+        CareHelper.Excel.PlainXlsx.Write(path, rows, redRows: redRows);
+
+    /// <summary>오류가 난 줄 번호들 (오류 칸 위치, 없으면 문구의 'N행'으로 찾고, 못 찾는 오류는 건너뜀).</summary>
+    public static HashSet<int> ErrorRowSet(FileJob job)
+    {
+        var idx = new Dictionary<int, int>();
+        for (int i = 0; i < job.RowNums.Count; i++) idx[job.RowNums[i]] = i;
+        var set = new HashSet<int>();
+        foreach (var msg in job.Errors)
+            if (job.ErrorCells.TryGetValue(msg, out var cell)) set.Add(cell.Row);
+            else if (SplitRow(msg).Row is int n && idx.TryGetValue(n, out var i)) set.Add(i);
+        return set;
+    }
 
     // ------------------------------------------------------------ 휴지통
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -1006,9 +1019,17 @@ public static class Converter
             try
             {
                 var rows = new List<object?[]> { StandardHeaders.Cast<object?>().ToArray() };
-                rows.AddRange(job.Grid.Where((_, i) => !job.DroppedRows.ContainsKey(i)));
+                // 따로 빼는 파일(오류 남음)은 오류 줄을 빨간 글자·빨간 밑줄로 표시한다
+                var bad = job.Errors.Count > 0 ? ErrorRowSet(job) : new HashSet<int>();
+                var red = new HashSet<int>();
+                for (int i = 0; i < job.Grid.Count; i++)
+                {
+                    if (job.DroppedRows.ContainsKey(i)) continue;
+                    if (bad.Contains(i)) red.Add(rows.Count);
+                    rows.Add(job.Grid[i]);
+                }
                 var outPath = UniqueTargetPath(targetFolder, OutputBaseName(job));
-                WriteRows(outPath, rows);
+                WriteRows(outPath, rows, red.Count > 0 ? red : null);
                 var outStem = Path.GetFileNameWithoutExtension(outPath);
                 if (job.Errors.Count > 0)
                     log($"  -> [{outStem}] 저장 완료 (오류 {job.Errors.Count}건 - 통합본에서 제외)");
