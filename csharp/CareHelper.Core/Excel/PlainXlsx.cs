@@ -32,7 +32,7 @@ public static class PlainXlsx
     static string Num(double d) => d.ToString("R", CultureInfo.InvariantCulture);
 
     /// <summary>rows 를 첫 시트("Sheet")에 쓴다. 글자는 글자, 숫자는 숫자 ("0900" 은 글자로 남는다).
-    /// redRows 에 든 줄(rows 안 순서, 0부터)은 빨간 글자에 빨간 밑줄로 쓴다.</summary>
+    /// redRows 에 든 줄(rows 안 순서, 0부터)은 칸 배경을 빨갛게 칠한다.</summary>
     public static void Write(string path, IEnumerable<object?[]> rows, string sheetName = "Sheet", ISet<int>? redRows = null)
     {
         var strings = new List<string>();
@@ -58,8 +58,12 @@ public static class PlainXlsx
             for (int c = 0; c < row.Length; c++)
             {
                 var v = row[c];
-                if (v == null) continue;
                 var refName = Col(c) + r;
+                if (v == null)
+                {
+                    if (st != "") sheet.Append($"<c r=\"{refName}\"{st}/>"); // 빈 칸도 같이 칠한다
+                    continue;
+                }
                 switch (v)
                 {
                     case string s:
@@ -133,13 +137,13 @@ public static class PlainXlsx
             "<Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings\" Target=\"sharedStrings.xml\"/>" +
             "</Relationships>");
         Put("xl/styles.xml", Head +
-            $"<styleSheet xmlns=\"{Ns}\"><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"맑은 고딕\"/></font>" +
-            "<font><u/><sz val=\"11\"/><color rgb=\"FFFF0000\"/><name val=\"맑은 고딕\"/></font></fonts>" +
-            "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
+            $"<styleSheet xmlns=\"{Ns}\"><fonts count=\"1\"><font><sz val=\"11\"/><name val=\"맑은 고딕\"/></font></fonts>" +
+            "<fills count=\"3\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill>" +
+            "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFF0000\"/><bgColor indexed=\"64\"/></patternFill></fill></fills>" +
             "<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>" +
             "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>" +
             "<cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
-            "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/></cellXfs>" +
+            "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"2\" borderId=\"0\" xfId=\"0\" applyFill=\"1\"/></cellXfs>" +
             "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>");
         var ss = new StringBuilder();
         ss.Append($"<sst xmlns=\"{Ns}\" count=\"{strings.Count}\" uniqueCount=\"{strings.Count}\">");

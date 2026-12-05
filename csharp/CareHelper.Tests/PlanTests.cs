@@ -49,7 +49,7 @@ public class PlanTests
     [Fact]
     public void ErrorRowsAreRed()
     {
-        // 따로 빼는 파일의 오류 줄은 빨간 글자·빨간 밑줄, 나머지 줄은 그대로
+        // 따로 빼는 파일의 오류 줄은 배경만 빨갛게, 나머지 줄은 그대로
         var job = Job(new List<object?[]> { Row(20261201), Row(20261202), Row(20261203) });
         job.Error(1, ColDate, "3행 홍길동 오류");
         Assert.Equal(new HashSet<int> { 1 }, Converter.ErrorRowSet(job));
@@ -58,12 +58,14 @@ public class PlanTests
         Converter.WriteRows(p, new List<object?[]> { head, Row(20261201), Row(20261202), Row(20261203) }, new HashSet<int> { 2 });
         using var wb = new XLWorkbook(p);
         var ws = wb.Worksheet(1);
-        var bad = ws.Cell(3, 1).Style.Font;
-        Assert.Equal(XLColor.FromArgb(255, 255, 0, 0), bad.FontColor);
-        Assert.Equal(XLFontUnderlineValues.Single, bad.Underline);
-        Assert.Equal(XLColor.FromArgb(255, 255, 0, 0), ws.Cell(3, 6).Style.Font.FontColor);
-        Assert.Equal(XLFontUnderlineValues.None, ws.Cell(2, 1).Style.Font.Underline);
-        Assert.Equal(XLFontUnderlineValues.None, ws.Cell(1, 1).Style.Font.Underline);
+        var red = XLColor.FromArgb(255, 255, 0, 0);
+        Assert.Equal(XLFillPatternValues.Solid, ws.Cell(3, 1).Style.Fill.PatternType);
+        Assert.Equal(red, ws.Cell(3, 1).Style.Fill.BackgroundColor);
+        Assert.Equal(red, ws.Cell(3, 6).Style.Fill.BackgroundColor);
+        Assert.Equal(red, ws.Cell(3, 4).Style.Fill.BackgroundColor); // 빈 칸도 빨갛게
+        Assert.Equal(XLFontUnderlineValues.None, ws.Cell(3, 1).Style.Font.Underline);
+        Assert.Equal(XLFillPatternValues.None, ws.Cell(2, 1).Style.Fill.PatternType);
+        Assert.Equal(XLFillPatternValues.None, ws.Cell(1, 1).Style.Fill.PatternType);
         Assert.Equal(20261202L, Convert.ToInt64(ws.Cell(3, 1).Value.GetNumber()));
     }
 

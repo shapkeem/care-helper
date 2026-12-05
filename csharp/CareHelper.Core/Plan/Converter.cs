@@ -1019,7 +1019,7 @@ public static class Converter
             try
             {
                 var rows = new List<object?[]> { StandardHeaders.Cast<object?>().ToArray() };
-                // 따로 빼는 파일(오류 남음)은 오류 줄을 빨간 글자·빨간 밑줄로 표시한다
+                // 따로 빼는 파일(오류 남음)은 오류 줄은 배경을 빨갛게 칠한다
                 var bad = job.Errors.Count > 0 ? ErrorRowSet(job) : new HashSet<int>();
                 var red = new HashSet<int>();
                 for (int i = 0; i < job.Grid.Count; i++)
