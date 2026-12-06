@@ -375,6 +375,7 @@
             </DockPanel>
 
             <!-- ======================== s-care 서류 받기 ======================== -->
+            <DockPanel x:Name="PageAbs" Visibility="Collapsed"/>
             <DockPanel x:Name="PageDocs" Visibility="Collapsed">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">

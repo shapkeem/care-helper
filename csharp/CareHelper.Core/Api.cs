@@ -29,7 +29,7 @@ public sealed record CounselRow(string Name, string File);
 public sealed record ConvInfo(string Src, string Dst, int SrcCount, string Roster, bool RosterToday, string Workers, bool WorkersToday, int Leftovers);
 
 /// <summary>화면이 부르는 기능 모음 (api.py). 오래 걸리는 일은 따로 돌리고, 결과는 emit(이벤트, 데이터)로 화면에 알린다.</summary>
-public sealed class Api
+public sealed partial class Api
 {
     public const string CopyFail = "복사하지 못했어요. 다시 눌러 주세요.";
 
@@ -42,7 +42,7 @@ public sealed class Api
 
     readonly Action<string, object?> _emit;
     // 기능마다 따로: 카톡 처리 중에도 일일실적 점검 등 다른 기능은 동시에 할 수 있다
-    public readonly Dictionary<string, BusyFlag> B = new[] { "daily", "kakao", "conv", "scare", "chrome", "update", "lists", "today" }
+    public readonly Dictionary<string, BusyFlag> B = new[] { "daily", "kakao", "conv", "scare", "chrome", "update", "lists", "today", "absence" }
         .ToDictionary(k => k, _ => new BusyFlag());
     DailyResult? _check;
     readonly HashSet<int> _filled = new(); // 실적을 넣은 사람 번호 (모두 넣기에서 다시 넣지 않게)

@@ -5,7 +5,7 @@ public static class AppInfo
 {
     public const string AppName = "맞춤돌봄도우미"; // 파일·폴더 이름 (설치된 PC와 맞아야 해서 그대로)
     public const string DisplayName = "맞돌도우미"; // 화면·바탕화면 바로가기에 보이는 이름
-    public const string AppVersion = "4.2.13";
+    public const string AppVersion = "4.9.9";
     public const string UpdateRepo = "shapkeem/care-helper";
     public static readonly string UpdateApiUrl = $"https://api.github.com/repos/{UpdateRepo}/releases/latest";
 
