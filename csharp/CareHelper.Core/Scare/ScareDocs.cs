@@ -29,6 +29,7 @@ public static class ScareDocs
     {
         var page = ctx.Pages.FirstOrDefault(ScarePlan.LoggedIn)
                    ?? throw new ScareNeedLogin("s-care에 로그인되어 있지 않아요. [s-care 열기]를 누르고 로그인해 주세요.");
+        await ScarePlan.DismissDialogAsync(page);
         await page.EvaluateAsync(PostJs);
         return page;
     }
@@ -38,6 +39,7 @@ public static class ScareDocs
     {
         if (!ScarePlan.ChromeAlive())
             throw new ScareNeedLogin("s-care 크롬이 꺼져 있어요. [s-care 열기]를 누르고 로그인해 주세요.");
+        using var working = ScarePlan.Working();
         await using var pw = await Pw.ConnectAsync(ScarePlan.Cdp);
         var page = await SitePageAsync(pw.Context);
         JsonElement res;
@@ -169,9 +171,14 @@ public static class ScareDocs
             // (브라우저 다운로드로 두면 '다운로드' 폴더에 report.pdf 로 쌓인다)
             await viewer.SetContentAsync("<form id=f method=post><input type=hidden name=data><input type=hidden name=rptName>" +
                                          "<input type=hidden name=connectCnt></form>");
-            await viewer.EvaluateAsync(@"(d) => { const f = document.getElementById('f'); f.action = d.url; f.data.value = d.data;
-                f.rptName.value = d.name; f.connectCnt.value = String(d.cnt); f.submit(); }",
-                new { url = r.Str("url"), data = r.Str("data"), name = r.Str("name"), cnt = r.Int("cnt") });
+            // 보내는 순간 화면이 바뀌므로, 스크립트가 먼저 끝나도록 한 박자 늦게 보낸다
+            // (바로 보내면 여러 창을 같이 쓸 때 'Execution context was destroyed' 로 실패한다)
+            // 그리고 보고서 화면으로 다 넘어간 뒤에 기다리기 시작한다
+            await viewer.RunAndWaitForNavigationAsync(async () =>
+                await viewer.EvaluateAsync(@"(d) => { const f = document.getElementById('f'); f.action = d.url; f.data.value = d.data;
+                    f.rptName.value = d.name; f.connectCnt.value = String(d.cnt); setTimeout(() => f.submit(), 50); }",
+                    new { url = r.Str("url"), data = r.Str("data"), name = r.Str("name"), cnt = r.Int("cnt") }),
+                new() { Timeout = 60000, WaitUntil = WaitUntilState.DOMContentLoaded });
             try
             {
                 await viewer.WaitForFunctionAsync(
@@ -205,8 +212,6 @@ public static class ScareDocs
         return notes.Count > 0 ? $"{msg} · {string.Join(", ", notes)}" : msg;
     }
 
-    /// <summary>한 분씩 차례로 받는다. 보고서 창은 앞에 보이는 탭이어야 다 그려져서 탭 하나를 앞으로 꺼내 쓴다.
-    /// 읽기만 하므로 문제가 있어도 다음 분으로 넘어간다.</summary>
     /// <summary>받는 동안 다운로드 폴더에 새로 생긴 report*.pdf (두 번 눌러 하나 더 받아진 것)를 치운다.</summary>
     static void CleanDownloads(HashSet<string> before)
     {
@@ -220,44 +225,137 @@ public static class ScareDocs
         }
     }
 
+    const int Parallel = 3; // 동시에 받는 분 수 (보고서 창이 무거워서 너무 많으면 s-care가 느려진다)
+
+    /// <summary>보고서 창은 화면에 보이는 탭이어야 다 그려진다. 그래서 받는 탭마다 따로 창을 열어
+    /// 셋 다 '보이는' 상태로 두고 동시에 받는다 (창 없이 실행할 때는 모두 보이는 것으로 친다).</summary>
+    static async Task<IPage> NewViewerAsync(Pw pw, HashSet<IPage> taken)
+    {
+        var ctx = pw.Context;
+        // 창을 한 번에 하나씩 연다. 동시에 열면 '새 창이 생겼다'는 알림을 두 일꾼이 같이 받아
+        // 한 창을 같이 쓰게 되고, 서로의 보고서를 덮어써서 거의 다 실패한다.
+        await ViewerGate.WaitAsync();
+        try
+        {
+            IPage page;
+            try
+            {
+                var cdp = await pw.Browser.NewBrowserCDPSessionAsync();
+                page = await ctx.RunAndWaitForPageAsync(async () =>
+                    await cdp.SendAsync("Target.createTarget", new Dictionary<string, object> { ["url"] = "about:blank", ["newWindow"] = true }));
+                await page.WaitForLoadStateAsync(); // 새 창이 처음 열리는 중에 쓰면 화면이 바뀌며 실패한다
+            }
+            catch
+            {
+                page = await ctx.NewPageAsync();
+            }
+            bool fresh;
+            lock (taken) fresh = taken.Add(page);
+            if (!fresh) // 혹시라도 이미 다른 일꾼이 쓰는 창이면 따로 하나 연다
+            {
+                page = await ctx.NewPageAsync();
+                lock (taken) taken.Add(page);
+            }
+            return page;
+        }
+        finally
+        {
+            ViewerGate.Release();
+        }
+    }
+
+    static readonly SemaphoreSlim ViewerGate = new(1, 1);
+
+    /// <summary>3분씩 동시에 받는다. 받다가 문제가 생긴 분은 첫 바퀴가 끝난 뒤 다시 3분씩 동시에 한 번 더 받는다.
+    /// 읽기만 하므로 문제가 있어도 다음 분으로 넘어간다.</summary>
     public static async Task RunAsync(List<DocPerson> people, IReadOnlyList<string> kinds, string root,
                                       Action<int, string, string> onRow, Action<string> log, CancellationToken stop = default)
     {
         if (!ScarePlan.ChromeAlive())
             throw new ScareNeedLogin("s-care 크롬이 꺼져 있어요. [s-care 열기]를 누르고 로그인해 주세요.");
         Directory.CreateDirectory(root);
+        using var working = ScarePlan.Working(); // 끝에서 홈으로 보내기 전에 먼저 내려놓는다 (두 번 내려놓아도 괜찮다)
         await using var pw = await Pw.ConnectAsync(ScarePlan.Cdp);
         await SitePageAsync(pw.Context); // 로그인 확인
-        var viewer = await pw.Context.NewPageAsync();
-        try
+        string? loginMsg = null;
+        var taken = new HashSet<IPage>();
+
+        // 한 바퀴: 받을 분들을 창 Parallel 개가 나눠 받는다. → 실패한 분들
+        async Task<List<int>> Pass(List<int> todo, bool last)
         {
-            await viewer.BringToFrontAsync();
-            for (int i = 0; i < people.Count; i++)
+            int next = -1;
+            var failed = new System.Collections.Concurrent.ConcurrentBag<int>();
+            async Task Worker()
             {
-                if (stop.IsCancellationRequested)
-                {
-                    log("멈춤을 눌러 여기서 멈췄어요.");
-                    break;
-                }
-                onRow(i, "받는 중", "");
+                IPage? viewer = null;
                 try
                 {
-                    onRow(i, "완료", await FetchOneAsync(viewer, people[i], kinds, root, log));
+                    viewer = await NewViewerAsync(pw, taken);
+                    await viewer.BringToFrontAsync();
+                    while (!stop.IsCancellationRequested && loginMsg == null)
+                    {
+                        int k = Interlocked.Increment(ref next);
+                        if (k >= todo.Count) return;
+                        int i = todo[k];
+                        onRow(i, "받는 중", last ? "다시 받는 중" : "");
+                        try
+                        {
+                            onRow(i, "완료", await FetchOneAsync(viewer, people[i], kinds, root, log));
+                        }
+                        catch (ScareNeedLogin e)
+                        {
+                            loginMsg = e.Message;
+                            onRow(i, "확인 필요", e.Message);
+                            return;
+                        }
+                        catch (Exception e)
+                        {
+                            var first = e.Message.Split('\n')[0];
+                            if (first.Length > 150) first = first[..150];
+                            if (last) onRow(i, "확인 필요", first);
+                            else
+                            {
+                                failed.Add(i);
+                                onRow(i, "다시 받을 예정", first);
+                            }
+                        }
+                    }
                 }
-                catch (ScareNeedLogin)
+                finally
                 {
-                    throw;
+                    if (viewer != null)
+                    {
+                        lock (taken) taken.Remove(viewer);
+                        await Pw.CloseQuietly(viewer);
+                    }
                 }
-                catch (Exception e)
-                {
-                    var first = e.Message.Split('\n')[0];
-                    onRow(i, "확인 필요", first.Length > 150 ? first[..150] : first);
-                }
+            }
+            await Task.WhenAll(Enumerable.Range(0, Math.Min(Parallel, todo.Count)).Select(_ => Task.Run(Worker)));
+            return failed.OrderBy(x => x).ToList();
+        }
+
+        try
+        {
+            var retry = await Pass(Enumerable.Range(0, people.Count).ToList(), last: false);
+            if (loginMsg != null) throw new ScareNeedLogin(loginMsg);
+            if (stop.IsCancellationRequested)
+            {
+                log("멈춤을 눌러 여기서 멈췄어요.");
+                foreach (var i in retry) onRow(i, "확인 필요", "멈춤을 눌러 다시 받지 않았어요");
+                return;
+            }
+            if (retry.Count > 0)
+            {
+                log($"문제가 있던 {retry.Count}분을 다시 받아요.");
+                await Pass(retry, last: true);
+                if (loginMsg != null) throw new ScareNeedLogin(loginMsg);
+                if (stop.IsCancellationRequested) log("멈춤을 눌러 여기서 멈췄어요.");
             }
         }
         finally
         {
-            await Pw.CloseQuietly(viewer);
+            working.Dispose();
+            await ScarePlan.GoHomeQuietlyAsync();
         }
     }
 }

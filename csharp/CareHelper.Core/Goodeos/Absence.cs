@@ -674,6 +674,7 @@ public static class Absence
             throw new ScareNeedLogin("s-care 크롬이 꺼져 있어요. [s-care 열기]를 누르고 로그인해 주세요.");
         var page = pw.Context.Pages.FirstOrDefault(ScarePlan.LoggedIn)
                    ?? throw new ScareNeedLogin("s-care에 로그인되어 있지 않아요. [s-care 열기]를 누르고 로그인해 주세요.");
+        await ScarePlan.DismissDialogAsync(page);
         await page.EvaluateAsync(ScarePostJs);
         return page;
     }
@@ -683,6 +684,7 @@ public static class Absence
     {
         if (!ScarePlan.ChromeAlive())
             throw new ScareNeedLogin("s-care 크롬이 꺼져 있어서 시스템을 못 읽었어요. [s-care 열기]로 로그인한 뒤 다시 불러와 주세요.");
+        using var working = ScarePlan.Working();
         await using var pw = await Pw.ConnectAsync(ScarePlan.Cdp);
         var page = await ScarePageAsync(pw);
         JsonElement res;
@@ -754,8 +756,38 @@ public static class Absence
         if (!ScarePlan.ChromeAlive())
             throw new ScareNeedLogin("s-care 크롬이 꺼져 있어요. [s-care 열기]로 로그인한 뒤 다시 눌러 주세요.");
         await using var pw = await Pw.ConnectAsync(ScarePlan.Cdp);
-        var page = await ScarePageAsync(pw);
-        await page.BringToFrontAsync();
+        await InWorkTabAsync(pw, page => FillOnPageAsync(page, name, birth, g, log), log);
+    }
+
+    /// <summary>로그인된 s-care 탭은 건드리지 않고 새 탭을 열어 일한다 (같은 크롬이라 로그인은 그대로).
+    /// 잘 끝나면 새 탭을 닫고, 문제가 생기면 사람이 보도록 남겨 둔다.</summary>
+    static async Task InWorkTabAsync(Pw pw, Func<IPage, Task> work, Action<string> log)
+    {
+        using var working = ScarePlan.Working();
+        await ScarePageAsync(pw); // 로그인 확인
+        var page = await pw.Context.NewPageAsync();
+        ScarePlan.AcceptSessionAlerts(page);
+        bool ok = false;
+        try
+        {
+            await page.GotoAsync(ScarePlan.Home);
+            await page.WaitForLoadStateAsync();
+            if (!ScarePlan.LoggedIn(page))
+                throw new ScareNeedLogin("s-care에 로그인되어 있지 않아요. [s-care 열기]를 누르고 로그인해 주세요.");
+            await page.EvaluateAsync(ScarePostJs);
+            await page.BringToFrontAsync();
+            await work(page);
+            ok = true;
+        }
+        finally
+        {
+            if (ok || ScarePlan.Mode() == "hidden") await Pw.CloseQuietly(page);
+            else log("확인할 수 있게 s-care 작업 탭을 열어 뒀어요. 다 보면 그 탭을 닫아 주세요.");
+        }
+    }
+
+    static async Task FillOnPageAsync(IPage page, string name, string birth, ContractRow g, Action<string> log)
+    {
         var f = await ScareOpenDetailAsync(page, name, birth, log);
         var st = await f.EvaluateAsync<string>("() => (document.querySelector('#provStaCd') || {}).value || ''");
         if (st != "S") throw new ScareError("s-care에서 '서비스중'인 분만 중지이력을 넣을 수 있어요. 지금 상태를 확인해 주세요.");
@@ -821,17 +853,58 @@ public static class Absence
 
         // 이미 끝난 기간이면 '서비스중지' 상태로 남으므로 [서비스중]까지 눌러 되돌린다
         var today = DateTime.Today.ToString("yyyy-MM-dd");
-        if (string.CompareOrdinal(g.To, today) >= 0 || after.StatusCd != "D") return;
-        log("기간이 이미 끝나서 s-care [서비스중]을 누르는 중...");
-        f = await ScareOpenDetailAsync(page, name, birth, log);
+        if (string.CompareOrdinal(g.To, today) >= 0) return;
+        await Task.Delay(1000);
+        await ResumeOnPageAsync(page, name, birth, g.From, g.To, log);
+    }
+
+    /// <summary>s-care가 '서비스중지'인데 중지 기간이 이미 끝났으면 [서비스중]을 눌러 되돌린다 (화면에서 [진행]을 누른 뒤에만).
+    /// from/to를 주면 상세 창의 중지 기간이 그것과 같을 때만 누른다.</summary>
+    public static async Task ScareResumeAsync(string name, string birth, string? from, string? to, Action<string> log)
+    {
+        if (!ScarePlan.ChromeAlive())
+            throw new ScareNeedLogin("s-care 크롬이 꺼져 있어요. [s-care 열기]로 로그인한 뒤 다시 눌러 주세요.");
+        await using var pw = await Pw.ConnectAsync(ScarePlan.Cdp);
+        await InWorkTabAsync(pw, page => ResumeOnPageAsync(page, name, birth, from, to, log), log);
+    }
+
+    static async Task ResumeOnPageAsync(IPage page, string name, string birth, string? from, string? to, Action<string> log)
+    {
+        var today = DateTime.Today.ToString("yyyy-MM-dd");
+        var f = await ScareOpenDetailAsync(page, name, birth, log);
         var cur = (await f.EvaluateAsync<JsonElement>("() => [$('#provStaCd').val(), $('#stopBgnDe').val(), $('#stopEndDe').val()]")).Strings();
-        if (cur.Count < 3 || cur[0] != "D" || Ymd(cur[1]) != g.From || Ymd(cur[2]) != g.To)
-            throw new ScareError("s-care 상세 창의 중지 기간이 넣은 것과 달라서 [서비스중]을 누르지 않았어요. s-care 화면을 확인해 주세요.");
-        msgs.Clear();
+        if (cur.Count < 3) throw new ScareError("s-care 상세 창을 읽지 못했어요. s-care 화면을 확인해 주세요.");
+        if (cur[0] == "S")
+        {
+            log("s-care는 이미 '서비스중'이에요.");
+            return;
+        }
+        if (cur[0] != "D")
+            throw new ScareError("s-care 상태가 '서비스중지'가 아니라서 [서비스중]을 누르지 않았어요. s-care 화면을 확인해 주세요.");
+        string bgn = Ymd(cur[1]), end = Ymd(cur[2]);
+        if (from != null && to != null && (bgn != from || end != to))
+            throw new ScareError($"s-care 상세 창의 중지 기간({bgn} ~ {end})이 {from} ~ {to}와 달라서 [서비스중]을 누르지 않았어요. s-care 화면을 확인해 주세요.");
+        if (end.Length == 0 || string.CompareOrdinal(end, today) >= 0)
+            throw new ScareError($"중지 기간({bgn} ~ {end})이 아직 안 끝나서 [서비스중]을 누르지 않았어요.");
+        log($"중지 기간({bgn} ~ {end})이 끝나서 s-care [서비스중]을 누르는 중...");
+        var msgs = new List<string>();
+        async void OnDialog(object? _, IDialog d)
+        {
+            lock (msgs) msgs.Add(d.Message);
+            try
+            {
+                await d.AcceptAsync();
+            }
+            catch
+            {
+            }
+        }
         page.Dialog += OnDialog;
         try
         {
-            await f.EvaluateAsync("() => updateSvcReProv()");
+            var btn = f.Locator("[onclick*='updateSvcReProv']");
+            if (await btn.CountAsync() > 0 && await btn.First.IsVisibleAsync()) await btn.First.ClickAsync();
+            else await f.EvaluateAsync("() => updateSvcReProv()");
             for (int i = 0; i < 60; i++)
             {
                 await Task.Delay(300);
@@ -846,6 +919,7 @@ public static class Absence
         {
             page.Dialog -= OnDialog;
         }
+        List<string> other;
         lock (msgs) other = msgs.Where(m => !m.Contains("하시겠습니까")).ToList();
         if (other.Count > 0) log($"s-care 알림: {string.Join(" / ", other)}");
         var fin = await ScareLookupAsync(name, birth);

@@ -94,7 +94,7 @@ public static class GoodeosChrome
     }
 
     /// <summary>창 없는 크롬은 'HeadlessChrome' 이 붙은 UA를 쓰므로, 설치된 버전으로 보통 크롬 UA를 만든다.</summary>
-    static string? NormalUserAgent(string exe)
+    public static string? NormalUserAgent(string exe)
     {
         try
         {

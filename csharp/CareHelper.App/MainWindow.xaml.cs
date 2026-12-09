@@ -22,7 +22,7 @@ public partial class MainWindow : Window
     static readonly Dictionary<string, string> StatusBadge = new()
     {
         ["완료"] = "ok", ["실적 넣음"] = "ok", ["처리 중"] = "run", ["대기"] = "idle", ["사람 처리"] = "warn", ["건너뜀"] = "idle",
-        ["멈춤"] = "idle", ["확인 필요"] = "err", ["오류"] = "err", ["요청 아님"] = "idle",
+        ["멈춤"] = "idle", ["다시 받을 예정"] = "warn", ["확인 필요"] = "err", ["오류"] = "err", ["요청 아님"] = "idle",
     };
 
     static readonly Dictionary<string, string> GoodeosText = new()
@@ -249,6 +249,15 @@ public partial class MainWindow : Window
         StHide.IsChecked = s.HideChrome;
         if (s.JevEnv) StHint.Text = "Jev API 키는 이 PC 환경변수(TYPESAFE_API_KEY)에 있는 걸 쓰고 있어요.";
         else if (s.HasJev) StJev.Password = PwMask;
+        RefreshLoginButtons();
+        var sl = _api.ScareLoginInfo();
+        ScId.Text = sl.Id;
+        ScCert.Text = sl.CertName;
+        if (sl.Saved)
+        {
+            ScPw.Password = PwMask;
+            ScCertPw.Password = PwMask;
+        }
         var sc = _api.ScareInfo();
         SPlanner.Text = sc.Planner;
         _sOther.Set(sc.Other ? "1" : "0");
@@ -391,11 +400,11 @@ public partial class MainWindow : Window
         PillText.Text = "●  " + (GoodeosText.TryGetValue(s.Kind, out var t) ? t : s.Text);
         if (s.Scare != null)
         {
-            bool ok = s.Scare == "ok";
+            bool ok = s.Scare is "ok" or "auto";
             var (bg2, fg2) = BadgeColors[ok ? "ok" : "warn"];
             Pill2.Background = B(bg2);
             Pill2Text.Foreground = B(fg2);
-            Pill2Text.Text = "●  " + (ok ? "s-care 로그인됨" : "s-care 로그인 필요");
+            Pill2Text.Text = "●  " + (s.Scare == "ok" ? "s-care 로그인됨" : s.Scare == "auto" ? "s-care 자동 로그인" : "s-care 로그인 필요");
             Pill2.Visibility = Visibility.Visible;
         }
         else
@@ -530,6 +539,12 @@ public partial class MainWindow : Window
                 SSet(m.Msg, !m.Ok);
                 CsSet(m.Msg, !m.Ok);
                 DcSet(m.Msg, !m.Ok); // 서류 받기 화면에서 [s-care 열기]를 눌렀을 때도 결과가 보이게
+                if (_cur == "absence") AbSet(m.Msg, !m.Ok);
+                if (_cur == "settings")
+                {
+                    ScMsg.Text = m.Msg;
+                    ScMsg.Foreground = m.Ok ? Res("Muted") : Res("Danger");
+                }
                 break;
             case "s_log":
                 LogAdd(SLog, (string)d!);
@@ -624,6 +639,52 @@ public partial class MainWindow : Window
         var r = _api.SaveSettings(StId.Text, StPw.Password == PwMask ? null : StPw.Password,
                                   StJev.Password == PwMask ? null : StJev.Password, StHide.IsChecked == true);
         StSet(r.Msg, !r.Ok);
+        RefreshLoginButtons();
+    }
+
+    void ScSave_Click(object sender, RoutedEventArgs e)
+    {
+        var r = _api.SaveScareLogin(ScId.Text, ScPw.Password == PwMask ? null : ScPw.Password, ScCert.Text,
+                                    ScCertPw.Password == PwMask ? null : ScCertPw.Password);
+        ScMsg.Text = r.Msg;
+        ScMsg.Foreground = r.Ok ? Res("Muted") : Res("Danger");
+        if (r.Ok)
+        {
+            ScPw.Password = PwMask;
+            ScCertPw.Password = PwMask;
+        }
+        RefreshLoginButtons();
+    }
+
+    /// <summary>로그인 정보가 없을 때만 [맞광 열기]·[s-care 열기]를 보인다 (있으면 작업할 때 알아서 켜고 로그인한다).</summary>
+    void RefreshLoginButtons()
+    {
+        var g = CareHelper.Credentials.Load() == null ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var b in new[] { GOpen1, GOpen2, GOpen3, GOpen4, AbGOpen }) if (b != null) b.Visibility = g;
+        var s = CareHelper.Credentials.LoadScare() == null ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var b in new[] { ScOpen1, ScOpen2, ScOpen3, AbScOpen }) if (b != null) b.Visibility = s;
+    }
+
+    void GOpen_Click(object sender, RoutedEventArgs e)
+    {
+        var err = _api.OpenChrome();
+        Toaster(err ?? "맞광 크롬 창을 여는 중이에요. 창에서 로그인해 주세요.");
+    }
+
+    void ScShow_Click(object sender, RoutedEventArgs e)
+    {
+        var err = _api.ScareOpen();
+        ScMsg.Text = err ?? "s-care 창을 여는 중...";
+        ScMsg.Foreground = err != null ? Res("Danger") : Res("Muted");
+    }
+
+    void ScDelete_Click(object sender, RoutedEventArgs e)
+    {
+        ScMsg.Text = _api.DeleteScareLogin();
+        ScMsg.Foreground = Res("Muted");
+        ScId.Text = ScCert.Text = "";
+        ScPw.Password = ScCertPw.Password = "";
+        RefreshLoginButtons();
     }
 
     void StChrome_Click(object sender, RoutedEventArgs e)
@@ -637,6 +698,7 @@ public partial class MainWindow : Window
         StSet(_api.DeleteLogin());
         StId.Text = "";
         StPw.Password = "";
+        RefreshLoginButtons();
     }
 
     static readonly Regex LogErr = new(@"\[줄 삭제\]|실패|오류");

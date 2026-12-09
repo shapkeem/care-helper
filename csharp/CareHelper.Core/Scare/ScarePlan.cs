@@ -157,6 +157,43 @@ public static class ScarePlan
             throw new ScareNeedLogin("s-care에 로그인되어 있지 않아요. 크롬 창에서 로그인해 주세요.");
     }
 
+    static int _working;
+
+    /// <summary>s-care 일을 하는 동안 들고 있는다. 여러 기능이 동시에 돌 때, 먼저 끝난 쪽이
+    /// 로그인된 탭을 홈으로 보내거나 탭을 정리해서 아직 일하는 쪽을 끊지 않게 한다.</summary>
+    public static IDisposable Working()
+    {
+        Interlocked.Increment(ref _working);
+        return new WorkToken();
+    }
+
+    public static bool Busy => Volatile.Read(ref _working) > 0;
+
+    sealed class WorkToken : IDisposable
+    {
+        int _done;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _done, 1) == 0) Interlocked.Decrement(ref _working);
+        }
+    }
+
+    /// <summary>s-care 일을 다 하면 로그인된 s-care 탭을 홈 화면으로 돌려 둔다 (안 되면 그냥 둔다).</summary>
+    public static async Task GoHomeQuietlyAsync()
+    {
+        try
+        {
+            if (Busy || !ChromeAlive()) return; // 다른 s-care 일이 아직 그 탭을 쓰는 중이면 건드리지 않는다
+            await using var pw = await Pw.ConnectAsync(Cdp);
+            var page = pw.Context.Pages.FirstOrDefault(LoggedIn);
+            if (page == null || page.Url.Contains("/eics/main.do")) return;
+            await page.GotoAsync(Home);
+        }
+        catch
+        {
+        }
+    }
+
     public static bool LoggedIn(IPage page) => (page.Url ?? "").Contains("/eics/") && page.Frame(Frame) != null;
 
     /// <summary>홈의 조사결과 작성중 [N건] → 목록. → 목록 화면 틀</summary>
@@ -329,8 +366,29 @@ public static class ScarePlan
 
     public static bool ChromeAlive() => GoodeosChrome.PortOpen(Port);
 
-    public static async Task EnsureChromeAsync(int timeout = 40)
+    /// <summary>설정에서 '크롬 창 숨기기'를 켰고 s-care 자동 로그인 정보도 있으면 s-care 크롬을 창 없이 띄운다.
+    /// 로그인 정보가 없으면 사람이 로그인해야 하므로 늘 창으로 띄운다.</summary>
+    public static bool HiddenWanted => Settings.HideChrome && Credentials.LoadScare() != null;
+
+    /// <summary>null(꺼짐) / "hidden"(창 없이) / "window"(창 보임)</summary>
+    public static string? Mode()
     {
+        if (!ChromeAlive()) return null;
+        try
+        {
+            return File.ReadAllText(AppInfo.ScareModePath).StartsWith("hidden") ? "hidden" : "window";
+        }
+        catch
+        {
+            return "window";
+        }
+    }
+
+    /// <summary>s-care 크롬을 (필요하면) 켠다. hidden=false 인데 창 없이 떠 있으면 껐다가 창으로 다시 켠다 (로그인은 다시 해야 한다).</summary>
+    public static async Task EnsureChromeAsync(bool hidden = false, int timeout = 40)
+    {
+        if (!hidden && Mode() == "hidden")
+            await CloseChromeAsync();
         if (ChromeAlive()) return;
         var p = _proc;
         if (p != null && !p.HasExited) // 켜는 중 (처음 켤 때는 연결이 늦게 열림): 또 켜지 않고 기다린다
@@ -346,11 +404,28 @@ public static class ScarePlan
         var exe = AppInfo.FindChrome() ?? throw new InvalidOperationException("크롬(chrome.exe)을 찾을 수 없습니다.");
         var profile = Path.Combine(AppInfo.AppDataDir, "scare_profile");
         Directory.CreateDirectory(profile);
+        // 서류 받기는 창 여러 개를 동시에 쓰므로 가려진 창도 멈추지 않게 한다
+        var args = new List<string> { $"--remote-debugging-port={Port}", $"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
+                                      "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling" };
+        if (hidden)
+        {
+            args.AddRange(new[] { "--headless=new", "--window-size=1400,1000" });
+            var ua = GoodeosChrome.NormalUserAgent(exe);
+            if (ua != null) args.Add($"--user-agent={ua}");
+        }
+        args.Add(Base + "/");
         var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
-        foreach (var a in new[] { $"--remote-debugging-port={Port}", $"--user-data-dir={profile}", "--no-first-run",
-                                  "--no-default-browser-check", Base + "/" })
-            psi.ArgumentList.Add(a);
+        foreach (var a in args) psi.ArgumentList.Add(a);
         _proc = Process.Start(psi);
+        _hiddenProc = hidden ? _proc : null;
+        try
+        {
+            Directory.CreateDirectory(AppInfo.AppDataDir);
+            File.WriteAllText(AppInfo.ScareModePath, hidden ? $"hidden {_proc?.Id}" : "window");
+        }
+        catch
+        {
+        }
         var end = DateTime.Now.AddSeconds(timeout);
         while (DateTime.Now < end)
         {
@@ -358,6 +433,45 @@ public static class ScarePlan
             await Task.Delay(500);
         }
         throw new InvalidOperationException("s-care용 크롬을 켰지만 연결되지 않았습니다. 잠시 뒤 다시 눌러 주세요.");
+    }
+
+    static Process? _hiddenProc;
+
+    static async Task CloseChromeAsync()
+    {
+        try
+        {
+            await using var pw = await Pw.ConnectAsync(Cdp);
+            var cdp = await pw.Browser.NewBrowserCDPSessionAsync();
+            try
+            {
+                await cdp.SendAsync("Browser.close");
+            }
+            catch
+            {
+            }
+        }
+        catch
+        {
+        }
+        for (int i = 0; i < 20 && ChromeAlive(); i++)
+            await Task.Delay(250);
+    }
+
+    /// <summary>프로그램을 닫을 때: 이 프로그램이 창 없이 띄운 s-care 크롬을 바로 끈다.</summary>
+    public static void KillHiddenNow()
+    {
+        var p = _hiddenProc;
+        _hiddenProc = null;
+        try
+        {
+            if (p != null && !p.HasExited)
+                Process.Start(new ProcessStartInfo("taskkill", $"/F /T /PID {p.Id}")
+                    { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true });
+        }
+        catch
+        {
+        }
     }
 
     /// <summary>null(s-care 크롬 꺼짐) / "ok" / "login"</summary>
@@ -373,19 +487,176 @@ public static class ScarePlan
     }
 
     /// <summary>s-care 전용 크롬을 띄우고 s-care 탭을 연다 (로그인돼 있으면 홈). → 로그인 여부</summary>
-    public static async Task<bool> OpenSiteAsync()
+    public static async Task<bool> OpenSiteAsync(bool show = true)
     {
-        await EnsureChromeAsync();
+        await EnsureChromeAsync(hidden: !show && HiddenWanted);
         await using var pw = await Pw.ConnectAsync(Cdp);
         var ctx = pw.Context;
         var page = ctx.Pages.FirstOrDefault(p => (p.Url ?? "").Contains("s-care.mohw.go.kr")) ?? await ctx.NewPageAsync();
+        AcceptSessionAlerts(page);
+        await DismissDialogAsync(page);
         await page.BringToFrontAsync();
         await page.GotoAsync(Home);
         await page.WaitForLoadStateAsync();
         if (LoggedIn(page)) return true;
+        if (Credentials.LoadScare() is { } cred)
+        {
+            await AutoLoginAsync(page, cred);
+            return true;
+        }
         if (!page.Url.Contains("s-care.mohw.go.kr"))
             await page.GotoAsync(Base + "/");
         return false;
+    }
+
+    /// <summary>이미 떠 있는 알림 창(예: '세션이 종료되었습니다')을 닫는다. 떠 있으면 그 탭의 스크립트가 멈춰 있어서
+    /// 창 없이 실행할 때는 아무도 못 누른다.</summary>
+    public static async Task DismissDialogAsync(IPage page)
+    {
+        try
+        {
+            await using var cdp = await page.Context.NewCDPSessionAsync(page);
+            await cdp.SendAsync("Page.handleJavaScriptDialog", new Dictionary<string, object> { ["accept"] = true });
+        }
+        catch
+        {
+        }
+    }
+
+    /// <summary>주소는 로그인된 화면이어도 서버 쪽 세션이 끝났을 수 있어서, 홈을 한 번 불러 로그인 화면으로 돌려보내지 않는지 본다.</summary>
+    static async Task<bool> SessionAliveAsync()
+    {
+        try
+        {
+            await using var pw = await Pw.ConnectAsync(Cdp);
+            var page = pw.Context.Pages.FirstOrDefault(LoggedIn);
+            if (page == null) return false;
+            await DismissDialogAsync(page);
+            // 세션이 끝났으면 서버가 /main/return2Login.do 로 돌려보낸다
+            var url = await page.EvaluateAsync<string>("async () => (await fetch('/eics/main.do', {credentials: 'same-origin'})).url");
+            return !url.Contains("return2Login") && !url.Contains("loginMainPage") && !url.Contains("logout");
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>'세션이 종료되었습니다. 로그인 화면으로 이동합니다.' 같은 알림은 알아서 [확인]을 누른다.</summary>
+    public static void AcceptSessionAlerts(IPage page)
+    {
+        page.Dialog += async (_, d) =>
+        {
+            if (d.Type != "alert" || !(d.Message.Contains("세션") || d.Message.Contains("로그인 화면"))) return;
+            try
+            {
+                await d.AcceptAsync();
+            }
+            catch
+            {
+            }
+        };
+    }
+
+    /// <summary>설정에 s-care 로그인 정보가 있으면, 크롬이 꺼졌거나 로그인이 풀렸을 때 알아서 다시 로그인한다.
+    /// 정보가 없으면 아무것도 안 한다 (그 뒤 작업이 '로그인해 주세요'로 멈춘다).</summary>
+    public static async Task EnsureLoginAsync(Action<string>? log = null)
+    {
+        if (Credentials.LoadScare() == null) return;
+        await LaunchLock.WaitAsync(); // 여러 작업이 동시에 시작해도 한 번만 로그인한다
+        try
+        {
+            if (ChromeAlive() && await StatusAsync() == "ok" && await SessionAliveAsync()) return;
+            log?.Invoke("s-care에 자동으로 로그인하는 중...");
+            await OpenSiteAsync(show: false);
+        }
+        finally
+        {
+            LaunchLock.Release();
+        }
+        log?.Invoke("s-care에 로그인했어요.");
+    }
+
+    static readonly SemaphoreSlim LoginLock = new(1, 1), LaunchLock = new(1, 1);
+
+    /// <summary>아이디·비밀번호 → [로그인] → 인증서 창(AnySign)에서 이름으로 인증서를 고르고 인증서 비밀번호 → [확인].
+    /// 비밀번호는 기록에 남기지 않는다.</summary>
+    static async Task AutoLoginAsync(IPage page, Credentials.ScareLogin c)
+    {
+        await LoginLock.WaitAsync();
+        var alerts = new List<string>();
+        async void OnDialog(object? _, IDialog d)
+        {
+            lock (alerts) alerts.Add(d.Message);
+            try
+            {
+                await d.AcceptAsync();
+            }
+            catch
+            {
+            }
+        }
+        page.Dialog += OnDialog;
+        try
+        {
+            if (LoggedIn(page)) return;
+            await page.GotoAsync(Base + "/main/loginMainPage.do");
+            await page.WaitForLoadStateAsync();
+            lock (alerts) alerts.Clear();
+            await page.Locator("#userId").FillAsync(c.Id);
+            await page.Locator("#userPWD").FillAsync(c.Pw);
+            await page.Locator("button.btn_login").ClickAsync();
+            var table = page.Locator("#xwup_cert_table");
+            for (int i = 0; i < 60 && !await table.IsVisibleAsync(); i++)
+            {
+                List<string> now;
+                lock (alerts) now = alerts.ToList();
+                if (now.Count > 0) throw new ScareNeedLogin($"s-care 자동 로그인이 멈췄어요: {string.Join(" / ", now)} (설정의 s-care 아이디·비밀번호를 확인해 주세요)");
+                await Task.Delay(500);
+            }
+            if (!await table.IsVisibleAsync())
+                throw new ScareNeedLogin("s-care 인증서 창이 뜨지 않았어요. 크롬 창에서 직접 로그인해 주세요.");
+            await Task.Delay(500);
+            // 인증서 목록: 사용자 칸이 '이름(영문)번호' 모양. 이름이 같은 것 중 만료일이 가장 늦은 것
+            var rows = await page.EvaluateAsync<JsonElement>(@"(name) => [...document.querySelectorAll('#xwup_cert_table tbody tr')].map((tr, i) => {
+  const c = [...tr.cells].map(x => x.innerText.trim());
+  return [String(i), c[1] || '', c[2] || ''];
+})", c.CertName);
+            var today = DateTime.Today.ToString("yyyy-MM-dd");
+            var list = rows.EnumerateArray().Select(r => r.Strings()).Where(v => v.Count >= 3).ToList();
+            var same = list.Where(v => v[1].Split('(')[0].Trim() == c.CertName.Trim()).ToList();
+            if (same.Count == 0) same = list.Where(v => v[1].Contains(c.CertName.Trim())).ToList();
+            if (same.Count == 0)
+                throw new ScareNeedLogin($"인증서 목록에 '{c.CertName}' 인증서가 없어요. 설정의 인증서 이름을 확인하거나 크롬 창에서 직접 로그인해 주세요.");
+            var pick = same.OrderBy(v => v[2]).Last();
+            if (string.CompareOrdinal(pick[2], today) < 0)
+                throw new ScareNeedLogin($"'{c.CertName}' 인증서가 만료됐어요 ({pick[2]}). 인증서를 갱신해 주세요.");
+            await page.Locator("#xwup_cert_table tbody tr").Nth(int.Parse(pick[0])).ClickAsync();
+            var pwBox = page.Locator("#xwup_certselect_tek_input1");
+            await pwBox.ClickAsync();
+            await pwBox.PressSequentiallyAsync(c.CertPw, new() { Delay = 30 });
+            lock (alerts) alerts.Clear();
+            await page.Locator("#xwup_OkButton").ClickAsync();
+            for (int i = 0; i < 60; i++)
+            {
+                await Task.Delay(500);
+                if (LoggedIn(page)) return;
+                List<string> now;
+                lock (alerts) now = alerts.ToList();
+                if (now.Count > 0 && !now.All(m => m.Contains("하시겠습니까")))
+                    throw new ScareNeedLogin($"s-care 자동 로그인이 멈췄어요: {string.Join(" / ", now)} (설정의 인증서 비밀번호를 확인해 주세요)");
+                if (!page.Url.Contains("loginMainPage") && page.Url.Contains("/eics/")) continue;
+            }
+            if (LoggedIn(page)) return;
+            var guide = await page.Locator("#xwup_certselect_tek_guide_msg1").IsVisibleAsync()
+                ? (await page.Locator("#xwup_certselect_tek_guide_msg1").InnerTextAsync()).Trim() : "";
+            throw new ScareNeedLogin("s-care 자동 로그인을 마치지 못했어요." + (guide.Length > 0 ? $" ({guide})" : "") + " 크롬 창에서 직접 로그인해 주세요.");
+        }
+        finally
+        {
+            page.Dialog -= OnDialog;
+            LoginLock.Release();
+        }
     }
 
     /// <summary>계획자·상담자 이름 → s-care 사용자. 한 번 찾은 사람은 이 PC에 기억해 두고 다음부터는 건너뛴다.</summary>
@@ -452,6 +723,7 @@ public static class ScarePlan
                 }
                 finally
                 {
+                    if (keep && Mode() == "hidden") keep = false; // 창이 없어서 남겨 둬도 볼 수 없다
                     if (!keep) await Pw.CloseQuietly(page);
                 }
                 if (keep) Interlocked.Increment(ref kept);
@@ -462,13 +734,15 @@ public static class ScarePlan
             }
         }
 
-        await Task.WhenAll(Enumerable.Range(0, count).Select(i => Task.Run(() => Work(i))));
+        using (Working())
+            await Task.WhenAll(Enumerable.Range(0, count).Select(i => Task.Run(() => Work(i))));
         // 다 끝나면 로그인된 s-care 탭 하나만 남기고 나머지 탭은 닫는다. 사람이 봐야 할 탭이 남아 있으면 그대로 둔다.
         if (kept > 0)
             log($"확인할 탭 {kept}개를 크롬에 열어 뒀어요. 다 보면 그 탭을 닫아 주세요.");
-        else
+        else if (!Busy) // 다른 s-care 일이 돌고 있으면 그 탭들을 닫지 않는다
         {
             await GoodeosChrome.TrimTabsAsync(Cdp, "s-care.mohw.go.kr");
+            await GoHomeQuietlyAsync();
             log("작업이 끝나서 s-care 탭 하나만 남기고 정리했어요.");
         }
     }

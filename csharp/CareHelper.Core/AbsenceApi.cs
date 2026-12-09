@@ -82,30 +82,47 @@ public sealed partial class Api
     }
 
     /// <summary>고른 분들을 차례로 읽는다. 한 분 끝날 때마다 a_report(AbsReport), 다 끝나면 a_done(DoneEv).</summary>
+    const int AbsParallel = 4;
+
     public string? AbsLoad(List<AbsPerson> people)
     {
         if (B["absence"].V) return AbsBusy;
         B["absence"].V = true;
         Thread(async () =>
         {
-            Microsoft.Playwright.IPage? page = null;
             string? err = null;
             try
             {
-                await using var pw = await GoodeosChrome.OpenSessionAsync();
-                page = await GoodeosChrome.GetPageAsync(pw);
-                foreach (var p in people)
+                try
                 {
+                    await ScarePlan.EnsureLoginAsync(m => _emit("a_log", m));
+                }
+                catch (Exception e)
+                {
+                    _emit("a_log", FirstLine(e));
+                }
+                await using var pw = await GoodeosChrome.OpenSessionAsync();
+                // 여러 분이면 탭을 여러 개 열어 동시에 읽는다 (한 번에 최대 AbsParallel 분)
+                using var slots = new SemaphoreSlim(AbsParallel, AbsParallel);
+                await Task.WhenAll(people.Select(p => Task.Run(async () =>
+                {
+                    await slots.WaitAsync();
+                    Microsoft.Playwright.IPage? pg = null;
                     try
                     {
-                        _emit("a_report", await AbsReadOne(page, p));
+                        pg = await GoodeosChrome.GetPageAsync(pw);
+                        _emit("a_report", await AbsReadOne(pg, p));
                     }
                     catch (Exception e)
                     {
                         _emit("a_log", $"[오류] {p.Name}: {FirstLine(e)}");
                     }
-                }
-                await Pw.CloseQuietly(page);
+                    finally
+                    {
+                        if (pg != null) await Pw.CloseQuietly(pg);
+                        slots.Release();
+                    }
+                })));
             }
             catch (Exception e)
             {
@@ -332,6 +349,7 @@ public sealed partial class Api
                     }
                 }
                 if (scare)
+                    await ScarePlan.EnsureLoginAsync(m => _emit("a_log", m));
                     await Absence.ScareFillAsync(rep.P.BaseName, rep.P.Birth, new ContractRow("", from, to, "01", reason, "", "", "N", ""), m => _emit("a_log", m));
                 {
                     await using var pw = await GoodeosChrome.OpenSessionAsync();
@@ -375,6 +393,7 @@ public sealed partial class Api
         {
             try
             {
+                await ScarePlan.EnsureLoginAsync(m => _emit("a_log", m));
                 await Absence.ScareFillAsync(rep.P.BaseName, rep.P.Birth, g, m => _emit("a_log", m));
                 try
                 {
@@ -395,6 +414,51 @@ public sealed partial class Api
                     _emit("a_log", $"다시 읽지 못했어요: {FirstLine(e)}");
                 }
                 _emit("a_fix_done", new AbsFixDoneEv(true, "s-care에 장기부재 기록을 넣었어요."));
+            }
+            catch (Exception e)
+            {
+                _emit("a_log", $"[멈춤] {FirstLine(e)}");
+                _emit("a_fix_done", new AbsFixDoneEv(false, FirstLine(e)));
+            }
+            finally
+            {
+                B["absence"].V = false;
+            }
+        });
+        return null;
+    }
+
+    /// <summary>시스템이 '서비스중지'인데 중지 기간이 이미 끝난 분: [서비스중]을 눌러 되돌린다. → 시작 못 하면 이유</summary>
+    public string? AbsScareResume(AbsReport rep, ScareStop s)
+    {
+        if (B["absence"].V) return AbsBusy;
+        if (rep.Scare == null) return "s-care에서 이 분을 찾지 못했어요.";
+        B["absence"].V = true;
+        Thread(async () =>
+        {
+            try
+            {
+                await ScarePlan.EnsureLoginAsync(m => _emit("a_log", m));
+                await Absence.ScareResumeAsync(rep.P.BaseName, rep.P.Birth, s.From, s.To, m => _emit("a_log", m));
+                try
+                {
+                    await using var pw = await GoodeosChrome.OpenSessionAsync();
+                    var page = await GoodeosChrome.GetPageAsync(pw);
+                    try
+                    {
+                        _emit("a_report", await AbsReadOne(page, rep.P));
+                    }
+                    finally
+                    {
+                        await Pw.CloseQuietly(page);
+                        GoodeosChrome.ScheduleClose();
+                    }
+                }
+                catch (Exception e)
+                {
+                    _emit("a_log", $"다시 읽지 못했어요: {FirstLine(e)}");
+                }
+                _emit("a_fix_done", new AbsFixDoneEv(true, "s-care를 '서비스중'으로 돌려놓았어요."));
             }
             catch (Exception e)
             {

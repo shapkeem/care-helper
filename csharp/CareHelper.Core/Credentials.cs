@@ -114,5 +114,39 @@ public static class Credentials
         }
     }
 
+    /// <summary>s-care 자동 로그인 정보 (아이디·비밀번호·인증서 이름·인증서 비밀번호). 이 PC 사용자 계정에만 암호화 저장.</summary>
+    public sealed record ScareLogin(string Id, string Pw, string CertName, string CertPw);
+
+    public static void SaveScare(ScareLogin s)
+    {
+        Directory.CreateDirectory(AppInfo.AppDataDir);
+        var raw = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new Dictionary<string, string>
+            { ["id"] = s.Id, ["pw"] = s.Pw, ["cert"] = s.CertName, ["certpw"] = s.CertPw }));
+        File.WriteAllBytes(AppInfo.ScareCredPath, Dpapi(raw, true));
+    }
+
+    /// <summary>네 칸이 다 있으면 그 값, 아니면 null.</summary>
+    public static ScareLogin? LoadScare()
+    {
+        try
+        {
+            var d = JsonSerializer.Deserialize<Dictionary<string, string>>(Encoding.UTF8.GetString(Dpapi(File.ReadAllBytes(AppInfo.ScareCredPath), false)));
+            if (d == null) return null;
+            string G(string k) => d.TryGetValue(k, out var v) ? v ?? "" : "";
+            var s = new ScareLogin(G("id"), G("pw"), G("cert"), G("certpw"));
+            return s.Id.Length > 0 && s.Pw.Length > 0 && s.CertName.Length > 0 && s.CertPw.Length > 0 ? s : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static void DeleteScare()
+    {
+        if (File.Exists(AppInfo.ScareCredPath))
+            File.Delete(AppInfo.ScareCredPath);
+    }
+
     public static bool JevFromEnv => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TYPESAFE_API_KEY"));
 }

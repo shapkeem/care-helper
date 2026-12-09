@@ -99,6 +99,7 @@ public sealed partial class Api
             try
             {
                 scare = await ScarePlan.StatusAsync();
+                if (scare != "ok" && Credentials.LoadScare() != null) scare = "auto"; // 작업할 때 알아서 켜고 로그인한다
             }
             catch
             {
@@ -642,7 +643,7 @@ public sealed partial class Api
 
     public string? ScareOpen()
     {
-        if (B["scare"].V) return "s-care 작업이 이미 진행 중이에요.";
+        if (B["scare"].V || B["absence"].V) return "s-care 작업이 이미 진행 중이에요. 끝난 뒤에 눌러 주세요.";
         B["scare"].V = true;
         Thread(async () =>
         {
@@ -651,6 +652,10 @@ public sealed partial class Api
                 bool ok = await ScarePlan.OpenSiteAsync();
                 _emit("s_msg", new MsgEv(true, ok ? "s-care에 로그인되어 있어요. 홈 화면을 열었어요."
                                                   : "크롬 창에서 s-care에 로그인해 주세요. 로그인한 뒤 [입력 시작]을 누르면 돼요."));
+            }
+            catch (ScareNeedLogin e)
+            {
+                _emit("s_msg", new MsgEv(false, e.Message));
             }
             catch (Exception e)
             {
@@ -692,6 +697,7 @@ public sealed partial class Api
         {
             try
             {
+                await ScarePlan.EnsureLoginAsync(m => _emit("s_log", m));
                 await ScarePlan.RunAsync(people, planner, other, (i, st, note) => _emit("s_row", new RowStatusEv(i, st, note)),
                                          m => _emit("s_log", m));
                 _emit("s_done", new DoneEv(null));
@@ -791,6 +797,7 @@ public sealed partial class Api
         {
             try
             {
+                await ScarePlan.EnsureLoginAsync(m => _emit("cs_log", m));
                 await ScareCounsel.RunAsync(items, counselor, (i, st, note) => _emit("cs_row", new RowStatusEv(i, st, note)),
                                             m => _emit("cs_log", m));
                 _emit("cs_done", new DoneEv(null));
@@ -834,6 +841,7 @@ public sealed partial class Api
         {
             try
             {
+                await ScarePlan.EnsureLoginAsync(m => _emit("d_log", m));
                 _emit("d_list", await ScareDocs.ListAsync());
             }
             catch (ScareError e)
@@ -865,6 +873,7 @@ public sealed partial class Api
         {
             try
             {
+                await ScarePlan.EnsureLoginAsync(m => _emit("d_log", m));
                 await ScareDocs.RunAsync(people, kinds, root, (i, st, note) => _emit("d_row", new RowStatusEv(i, st, note)),
                                          m => _emit("d_log", m), stop);
                 _emit("d_done", new DoneEv(null));
@@ -908,6 +917,39 @@ public sealed partial class Api
             return new MsgEv(false, $"저장하지 못했어요: {e.Message}");
         }
         return new MsgEv(true, "저장했어요. 이제 점검 시작만 누르면 자동으로 로그인해요.");
+    }
+
+    public (string Id, string CertName, bool Saved) ScareLoginInfo()
+    {
+        var s = Credentials.LoadScare();
+        return s == null ? ("", "", false) : (s.Id, s.CertName, true);
+    }
+
+    /// <summary>pw·certPw 가 null 이면 저장돼 있던 값을 그대로 쓴다 (화면에서 가려진 채 그대로일 때).</summary>
+    public MsgEv SaveScareLogin(string id, string? pw, string certName, string? certPw)
+    {
+        var old = Credentials.LoadScare();
+        pw ??= old?.Pw ?? "";
+        certPw ??= old?.CertPw ?? "";
+        id = (id ?? "").Trim();
+        certName = (certName ?? "").Trim();
+        if (id.Length == 0 || pw.Length == 0 || certName.Length == 0 || certPw.Length == 0)
+            return new MsgEv(false, "네 칸을 모두 입력해 주세요.");
+        try
+        {
+            Credentials.SaveScare(new Credentials.ScareLogin(id, pw, certName, certPw));
+        }
+        catch (Exception e)
+        {
+            return new MsgEv(false, $"저장하지 못했어요: {e.Message}");
+        }
+        return new MsgEv(true, "저장했어요. 이제 [s-care 열기]나 s-care 작업을 누르면 자동으로 로그인해요.");
+    }
+
+    public string DeleteScareLogin()
+    {
+        Credentials.DeleteScare();
+        return "저장된 s-care 로그인 정보를 지웠어요.";
     }
 
     public string DeleteLogin()
@@ -1014,5 +1056,6 @@ public sealed partial class Api
     {
         GoodeosChrome.CancelIdleClose();
         GoodeosChrome.KillHiddenNow(); // 기다리지 않음 (창이 바로 닫히게)
+        ScarePlan.KillHiddenNow();
     }
 }

@@ -16,7 +16,8 @@ public partial class MainWindow
     Border AbNameBox = null!;
     StackPanel AbList = null!;
     RichTextBox AbLog = null!;
-    Button AbLoadBtn = null!;
+    Button AbLoadBtn = null!, AbClearBtn = null!, AbScOpen = null!, AbGOpen = null!;
+    readonly List<List<string>> _abOrder = new();
     readonly List<string> _abNames = new();
     readonly List<AbsReport> _abReports = new();
     readonly HashSet<(string Person, string Key)> _abSkipped = new();
@@ -28,10 +29,13 @@ public partial class MainWindow
 
         var top = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
-        var sopen = new Button { Style = (Style)FindResource("Btn"), Content = "s-care 열기", Margin = new Thickness(0, 0, 6, 0) };
+        var sopen = AbScOpen = new Button { Style = (Style)FindResource("Btn"), Content = "s-care 열기", Margin = new Thickness(0, 0, 6, 0) };
         sopen.Click += SOpen_Click;
+        AbGOpen = new Button { Style = (Style)FindResource("Btn"), Content = "맞광 열기", Margin = new Thickness(0, 0, 6, 0), Visibility = Visibility.Collapsed };
+        AbGOpen.Click += GOpen_Click;
         AbLoadBtn = new Button { Style = (Style)FindResource("BtnPrimary"), Content = "불러오기" };
         AbLoadBtn.Click += (_, _) => AbLoad();
+        btns.Children.Add(AbGOpen);
         btns.Children.Add(sopen);
         btns.Children.Add(AbLoadBtn);
         DockPanel.SetDock(btns, Dock.Right);
@@ -45,9 +49,22 @@ public partial class MainWindow
         AbNameWrap = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
         AbHint = new TextBlock { Text = "이름을 쉼표(,)로 나눠 여러 명 넣기", FontSize = 12, Foreground = B("#94A3B8"), Margin = new Thickness(7, 0, 0, 0),
                                  VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        AbClearBtn = new Button { Style = (Style)FindResource("BtnTiny"), Content = "모두 지우기", VerticalAlignment = VerticalAlignment.Center,
+                                  Margin = new Thickness(6, 0, 0, 0), Visibility = Visibility.Collapsed };
+        AbClearBtn.Click += (_, _) =>
+        {
+            _abNames.Clear();
+            AbSearch.Text = "";
+            AbPaintNames();
+            AbSearch.Focus();
+        };
         var g = new Grid();
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.Children.Add(AbNameWrap);
         g.Children.Add(AbHint);
+        Grid.SetColumn(AbClearBtn, 1);
+        g.Children.Add(AbClearBtn);
         AbNameBox = new Border { Background = Brushes.White, BorderBrush = Res("Field"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
                                  Padding = new Thickness(5, 2, 5, 2), MinHeight = 34, Cursor = Cursors.IBeam, Child = g, Margin = new Thickness(0, 0, 0, 6) };
         AbSearch.TextChanged += (_, _) =>
@@ -62,6 +79,7 @@ public partial class MainWindow
                 return;
             }
             AbHint.Visibility = _abNames.Count == 0 && AbSearch.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            AbClearBtn.Visibility = _abNames.Count > 0 || AbSearch.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         };
         AbSearch.PreviewKeyDown += (_, e) =>
         {
@@ -139,6 +157,7 @@ public partial class MainWindow
             AbNameWrap.Children.Insert(at++, chip);
         }
         AbHint.Visibility = _abNames.Count == 0 && AbSearch.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        AbClearBtn.Visibility = _abNames.Count > 0 || AbSearch.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ---------------------------------------------------------------- 불러오기
@@ -195,6 +214,8 @@ public partial class MainWindow
         }
         _abReports.Clear();
         _abSkipped.Clear();
+        _abOrder.Clear();
+        _abOrder.AddRange(people.Select(p => p.Args));
         AbList.Children.Clear();
         var err = _api.AbsLoad(people);
         if (err != null)
@@ -210,7 +231,15 @@ public partial class MainWindow
     {
         var i = _abReports.FindIndex(r => r.P.Args.SequenceEqual(rep.P.Args));
         if (i >= 0) _abReports[i] = rep;
-        else _abReports.Add(rep);
+        else
+        {
+            _abReports.Add(rep);
+            // 여러 분을 같이 읽으면 끝나는 순서가 섞이므로 넣은 순서대로 보여 준다
+            int Ord(AbsReport r) { var k = _abOrder.FindIndex(a => a.SequenceEqual(r.P.Args)); return k < 0 ? int.MaxValue : k; }
+            var sorted = _abReports.OrderBy(Ord).ToList();
+            _abReports.Clear();
+            _abReports.AddRange(sorted);
+        }
         AbRender();
     }
 
@@ -220,7 +249,7 @@ public partial class MainWindow
         if (d.Error != null) AbSet(d.Error, true);
         else
         {
-            int odd = _abReports.Sum(r => r.Items.Count(it => !it.Same));
+            int odd = _abReports.Sum(r => r.Items.Count(it => !it.Same) + (AbEndedStop(r) != null ? 1 : 0));
             AbSet(odd == 0 ? $"{_abReports.Count}분 모두 맞아요." : $"{_abReports.Count}분 중 확인할 줄 {odd}개");
         }
     }
@@ -255,10 +284,21 @@ public partial class MainWindow
         var headRow = new DockPanel { Margin = new Thickness(0, 0, 0, 0) };
         DockPanel.SetDock(addBtn, Dock.Right);
         headRow.Children.Add(addBtn);
+        var ended = AbEndedStop(rep);
+        if (ended != null)
+        {
+            var rb = new Button { Style = (Style)FindResource("BtnTinyPrimary"), Content = "시스템 [서비스중]으로", Margin = new Thickness(0, 0, 6, 0) };
+            rb.Click += (_, _) => AbResume(rep, ended);
+            DockPanel.SetDock(rb, Dock.Right);
+            headRow.Children.Add(rb);
+        }
         headRow.Children.Add(head);
         sp.Children.Add(headRow);
         if (rep.ScareError != null)
             sp.Children.Add(new TextBlock { Text = rep.ScareError, FontSize = 12, Foreground = Res("Danger"), Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap });
+        if (ended != null)
+            sp.Children.Add(new WrapPanel { Margin = new Thickness(0, 0, 0, 8),
+                                             Children = { AbPill($"중지 기간 끝남 ({ended.From} ~ {ended.To}) · 시스템은 아직 서비스중지", "warn") } });
 
         if (rep.Items.Count == 0)
             sp.Children.Add(Label("맞광·시스템 모두 장기부재 기록이 없어요.", 12, fg: Res("Muted")));
@@ -545,6 +585,29 @@ public partial class MainWindow
         }
         AbLoadBtn.IsEnabled = false;
         AbSet($"{rep.P.Name} 실적 지우는 중...");
+    }
+
+    /// <summary>시스템이 '서비스중지'인데 지금 걸린 중지 기간이 이미 끝났으면 그 기간.</summary>
+    static ScareStop? AbEndedStop(AbsReport rep)
+    {
+        if (rep.Scare == null || rep.Scare.StatusCd != "D") return null;
+        var today = DateTime.Today.ToString("yyyy-MM-dd");
+        var last = rep.Scare.Stops.Where(s => string.CompareOrdinal(s.From, today) <= 0).OrderBy(s => s.From).LastOrDefault();
+        return last != null && last.To.Length > 0 && string.CompareOrdinal(last.To, today) < 0 ? last : null;
+    }
+
+    void AbResume(AbsReport rep, ScareStop s)
+    {
+        if (!StepsDialog.Show(this, $"{rep.P.Name}({rep.P.Birth}) 시스템 중지 기간이 끝났어요. s-care [서비스중]을 눌러 '서비스중'으로 돌려요.",
+                              new[] { $"중지 기간   {s.From} ~ {s.To}", "서비스중지 → 서비스중" }, numbered: false)) return;
+        var err = _api.AbsScareResume(rep, s);
+        if (err != null)
+        {
+            AbSet(err, true);
+            return;
+        }
+        AbLoadBtn.IsEnabled = false;
+        AbSet($"{rep.P.Name} s-care [서비스중] 누르는 중...");
     }
 
     void AbFillScare(AbsReport rep, AbsItem it)
