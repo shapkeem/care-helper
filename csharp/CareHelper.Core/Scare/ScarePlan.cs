@@ -145,6 +145,30 @@ public static class ScarePlan
   return {missing, total: document.querySelector('[name=spMnthProvHrNm]').value};
 }";
 
+    // 넣은 값이 화면에 그대로 있는지 다시 본다. 다른 칸 이름 목록을 돌려준다 (비면 모두 그대로).
+    const string CheckJs = @"(data) => {
+  const box = c => [...document.querySelectorAll('input[name=spProvSvcCd]')].find(x => x.value === c && x.offsetParent);
+  const val = (tr, n) => ((tr.querySelector('[name=' + n + ']') || {}).value || '').trim();
+  const num = v => v === '' ? '' : String(parseFloat(v));
+  const bad = [];
+  for (const [c, [cn, pv]] of Object.entries(data.items)) {
+    const b = box(c); if (!b || !b.checked) { bad.push(c); continue; }
+    const tr = b.closest('tr');
+    if (val(tr, 'spSvcCn') !== cn.trim() || val(tr, 'spProvMbdNm') !== pv.trim()) bad.push(c);
+  }
+  for (const [c, [cy, fr, mn, hr, goal]] of Object.entries(data.groups)) {
+    const b = box(c); if (!b) { bad.push(c); continue; }
+    const tr = b.closest('tr');
+    if (val(tr, 'spProvCyclCd') !== cy || num(val(tr, 'spProvFrq')) !== num(fr) || num(val(tr, 'spProvMn')) !== num(mn) ||
+        (hr && num(val(tr, 'spProvHr')) !== num(hr)) || val(tr, 'spSvcGoal') !== goal.trim()) bad.push(c);
+  }
+  if (((document.querySelector('[name=spOvlOpiCn]') || {}).value || '').trim() !== data.opinion.trim()) bad.push('종합의견');
+  const o = document.querySelector('input[name=spDfrnSvcNeedYn][value=' + data.other + ']');
+  if (!o || !o.checked) bad.push('타서비스 연계');
+  if (((document.getElementById('plnSonNm') || {}).value || '') !== data.planner) bad.push('계획자');
+  return bad;
+}";
+
     // ---------------------------------------------------------------- 사이트 다루기
     public static IFrame FrameOf(IPage page) =>
         page.Frame(Frame) ?? throw new ScareNeedLogin("s-care에 로그인되어 있지 않아요. 크롬 창에서 로그인해 주세요.");
@@ -336,6 +360,21 @@ public static class ScarePlan
         if (await f.InputValueAsync("#plnSonNm") != planner.UsrNm)
             throw new ScareError("계획자를 넣지 못했어요.");
         var total = res.Str("total");
+
+        // 여러 분을 동시에 하면 화면이 늦게 다 뜨면서 넣어 둔 값(종합의견 등)을 덮어쓸 때가 있어,
+        // 잠시 뒤 넣은 칸을 모두 다시 보고 달라졌으면 다시 넣는다.
+        data["planner"] = planner.UsrNm;
+        for (var t = 0; ; t++)
+        {
+            await f.WaitForTimeoutAsync(1000);
+            var bad = (await f.EvaluateAsync<JsonElement>(CheckJs, data)).Strings();
+            if (bad.Count == 0) break;
+            if (t >= 4) throw new ScareError($"{name}: 넣은 값이 화면에서 자꾸 지워져요 ({string.Join(", ", bad)}). 저장하지 않았어요. 다시 해 주세요.");
+            log($"{name}: 화면에서 지워진 칸이 있어 다시 넣어요 ({string.Join(", ", bad)})");
+            await f.EvaluateAsync<JsonElement>(FillJs, data);
+            await f.EvaluateAsync("(p) => setupPlnUser(p)", new { usrNm = planner.UsrNm, usrId = planner.UsrId });
+        }
+        total = await f.InputValueAsync("[name=spMnthProvHrNm]");
         if (!save) // 시험용: 입력만 하고 화면을 남긴다
             return $"입력만 함 (저장 안 함) · 서비스 총제공량 {total}";
 

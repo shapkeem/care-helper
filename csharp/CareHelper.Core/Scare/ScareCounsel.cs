@@ -265,6 +265,10 @@ public static class ScareCounsel
   $(""input[name='coMndDetailCd']"").each((_, x) => { x.checked = d.mnd.includes(x.value); });
   if (typeof window.setupCounselUser === 'function') window.setupCounselUser(d.user);
   else { $('#coCnslUsrNm').val(d.user.usrNm); $('#coCnslUsrId').val(d.user.usrId); }
+  return (" + ReadJs + @")(d); }";
+
+    // 화면에 지금 들어 있는 값을 읽는다
+    const string ReadJs = @"(d) => { const $ = window.jQuery;
   const got = {date: $('#coDateDe').val(), hour: $('#coCnslBgnHr').val(), place: $('#coCnslPlaNm').val(),
                user: $('#coCnslUsrId').val(),
                bdy: $(""input[name='coBdyDetailCd']:checked"").map((_, x) => x.value).get().sort(),
@@ -307,20 +311,36 @@ public static class ScareCounsel
             user = new { usrNm = user.UsrNm, usrId = user.UsrId },
         };
         var got = await f.EvaluateAsync<JsonElement>(FillJs, want);
-        var bad = new List<string>();
-        if (got.Str("date") != day) bad.Add("date");
-        if (got.Str("hour") != hh) bad.Add("hour");
-        if (got.Str("place") != where) bad.Add("place");
-        if (!got.GetProperty("bdy").Strings().SequenceEqual(data.Bdy)) bad.Add("bdy");
-        if (!got.GetProperty("mnd").Strings().SequenceEqual(data.Mnd)) bad.Add("mnd");
-        var gf = got.GetProperty("fields");
-        foreach (var (k, v) in data.Fields)
-            if (gf.Str(k) != v) bad.Add(Labels.TryGetValue(k, out var lb) ? lb : k);
-        if (got.Str("user") != user.UsrId) bad.Add("상담자");
+        var bad = Diff(got);
+        // 여러 분을 동시에 하면 화면이 늦게 다 뜨면서 넣어 둔 칸을 덮어쓸 때가 있어, 잠시 뒤 다시 보고 달라졌으면 다시 넣는다
+        for (var t = 0; bad.Count == 0 && t < 5; t++)
+        {
+            await f.WaitForTimeoutAsync(1000);
+            var again = Diff(await f.EvaluateAsync<JsonElement>(ReadJs, want));
+            if (again.Count == 0) break;
+            if (t == 4) { bad = again; break; }
+            log($"{name}: 화면에서 지워진 칸이 있어 다시 넣어요 ({string.Join(", ", again)})");
+            await f.EvaluateAsync<JsonElement>(FillJs, want);
+        }
         if (bad.Count > 0)
             throw new CounselError($"{name}: 화면에 넣지 못한 칸이 있어요 ({string.Join(", ", bad)}). 저장하지 않았어요.");
         if (!save) // 시험용: 입력만 하고 화면을 남긴다
             return "입력만 함 (저장 안 함)";
+
+        List<string> Diff(JsonElement got)
+        {
+            var bad = new List<string>();
+            if (got.Str("date") != day) bad.Add("date");
+            if (got.Str("hour") != hh) bad.Add("hour");
+            if (got.Str("place") != where) bad.Add("place");
+            if (!got.GetProperty("bdy").Strings().SequenceEqual(data.Bdy)) bad.Add("bdy");
+            if (!got.GetProperty("mnd").Strings().SequenceEqual(data.Mnd)) bad.Add("mnd");
+            var gf = got.GetProperty("fields");
+            foreach (var (k, v) in data.Fields)
+                if (gf.Str(k) != v) bad.Add(Labels.TryGetValue(k, out var lb) ? lb : k);
+            if (got.Str("user") != user.UsrId) bad.Add("상담자");
+            return bad;
+        }
 
         // 확인창을 진짜 창으로 띄우지 않고 화면 안에서 바로 '예'로 (ScarePlan 과 같은 이유)
         await f.EvaluateAsync(ScarePlan.SilenceDialogsJs);
