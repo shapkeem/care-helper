@@ -188,7 +188,7 @@ public partial class MainWindow : Window
     // ---------------------------------------------------------------- 뼈대
     void Build()
     {
-        foreach (var (key, text) in new[] { ("conv", "제공계획서 변환"), ("kakao", "카톡 요청 처리"), ("results", "실적 확인"), ("absence", "장기부재 확인"),
+        foreach (var (key, text) in new[] { ("conv", "제공계획서 변환"), ("kakao", "카톡 요청 처리"), ("results", "실적 확인"), ("absence", "장기부재 확인"), ("match", "신규 매칭"),
                                             ("scare", "서비스 제공계획 입력"), ("counsel", "서비스 상담지 입력"), ("docs", "s-care 서류 받기"),
                                             ("daily", "일일실적 점검") })
             NavTop.Children.Add(NavItem(key, text));
@@ -202,6 +202,7 @@ public partial class MainWindow : Window
         _pages["counsel"] = PageCounsel;
         _pages["docs"] = PageDocs;
         _pages["absence"] = PageAbs;
+        _pages["match"] = PageMatch;
         _pages["settings"] = PageSettings;
         BuildDaily();
         BuildKakao();
@@ -210,6 +211,7 @@ public partial class MainWindow : Window
         BuildCounsel();
         BuildDocs();
         BuildAbs();
+        BuildMatch();
     }
 
     Border NavItem(string key, string text)
@@ -581,6 +583,12 @@ public partial class MainWindow : Window
                 break;
             case "a_log":
                 LogAdd(AbLog, (string)d!);
+                break;
+            case "m_log":
+                LogAdd(MtLog, (string)d!);
+                break;
+            case "m_done":
+                MtDone((MatchDoneEv)d!);
                 break;
             case "a_found":
                 AbFound((AbsFoundEv)d!);

@@ -42,7 +42,7 @@ public sealed partial class Api
 
     readonly Action<string, object?> _emit;
     // 기능마다 따로: 카톡 처리 중에도 일일실적 점검 등 다른 기능은 동시에 할 수 있다
-    public readonly Dictionary<string, BusyFlag> B = new[] { "daily", "kakao", "conv", "scare", "chrome", "update", "lists", "today", "absence" }
+    public readonly Dictionary<string, BusyFlag> B = new[] { "daily", "kakao", "conv", "scare", "chrome", "update", "lists", "today", "absence", "match" }
         .ToDictionary(k => k, _ => new BusyFlag());
     DailyResult? _check;
     readonly HashSet<int> _filled = new(); // 실적을 넣은 사람 번호 (모두 넣기에서 다시 넣지 않게)

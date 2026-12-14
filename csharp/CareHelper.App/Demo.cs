@@ -150,6 +150,16 @@ public partial class MainWindow
         _csRows = new() { new CsRow { Name = "가나다", File = "가나다_상담지.xlsx", Hour = "9" },
                           new CsRow { Name = "라마바", File = "라마바_상담지.xlsx", Status = "오류", Note = "문제가 생겼어요" } };
         CsRender();
+        MtText.Text = "가나다\n부산광역시 수영구 수영로 1, 101호\n\n라마바\n부산광역시 수영구 광안로 2";
+        On("m_done", new MatchDoneEv(new()
+        {
+            new(new("가나다", "부산광역시 수영구 수영로 1, 101호"), 129.11, 35.16, null, null, new()
+            {
+                new("홍길동", 12, 0, 129.11, 35.16, 12, 17, 43, 16, "목13 수12 화8", 18, 5, 1),
+                new("김철수", 12, 174, 129.11, 35.16, 7, 0, 16, 12, "화7 수4 금3", 17, 6, 2),
+            }),
+            new(new("라마바", "부산광역시 수영구 광안로 2"), 129.11, 35.16, "홍길순", null, new()),
+        }, null));
         On("update", "9.9.9");
         SetStatus(new StatusEv("ok_hidden", "", "login"));
     }
