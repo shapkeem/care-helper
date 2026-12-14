@@ -124,7 +124,7 @@ public partial class MainWindow
             {
                 g.RowDefinitions.Add(new RowDefinition());
                 var first = m.Rank == 1;
-                var mark = Label(first ? "추천" : m.Rank.ToString(), 12, bold: first, fg: first ? Res("Primary") : Res("Muted"));
+                var mark = Label($"{m.Rank}위", 12, bold: first, fg: first ? Res("Primary") : Res("Muted"));
                 MtCell(g, row, 0, mark);
                 MtCell(g, row, 1, Label(m.Worker, 13, bold: first));
                 MtCell(g, row, 2, Label($"{m.Count}명", 13));

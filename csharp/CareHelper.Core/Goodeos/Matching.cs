@@ -35,7 +35,6 @@ public static class Matching
     public const int PastDays = 28;    // 지난 몇 일 실적을 볼지
     public const int NearM = 300;      // 걸어서 이 거리 안이면 '근처'
     public const int CloseM = 150;
-    public const int TripsPerClient = 8; // 담당 1명 차이 = 지난 4주 근처 방문 몇 회와 같은 무게인지
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
 
     // ---------------------------------------------------------------- 붙여 넣은 글 읽기
@@ -331,10 +330,19 @@ public static class Matching
             rows.Add(new MatchRow(w, mine.Count, near.wk.M, near.wk.S, near.c.X!.Value, near.c.Y!.Value,
                                   known.Count(t => t.wk.M <= NearM), t150, t300, nearDays.Count, dowText, byDay.Count, early, 0));
         }
-        // 담당 인원(적을수록)과 지난 4주 근처(걸어서 300m) 방문(많을수록)을 같은 비중으로: 담당 1명 = 근처 방문 TripsPerClient 회.
-        // 같으면 150m 안 방문이 많은 쪽, 그다음 가까운 집 순.
-        var scored = rows.Select(r => (r, s: r.Trips300 - TripsPerClient * r.Count))
-                         .OrderByDescending(t => t.s).ThenByDescending(t => t.r.Trips150).ThenBy(t => t.r.Nearest).ToList();
-        return scored.Select((t, i) => t.r with { Rank = i + 1 }).ToList();
+        // 담당 인원(적을수록)과 근처 방문(많을수록)은 같은 순위라 섞어 점수 내지 않는다.
+        // 둘 다 같거나 나은 사람이 있으면 그 아래 순위, 아니면 공동 순위 (1위끼리는 사용자가 고른다).
+        static bool Beats(MatchRow a, MatchRow b) =>
+            a.Count <= b.Count && a.Trips300 >= b.Trips300 && (a.Count < b.Count || a.Trips300 > b.Trips300);
+        var left = rows.ToList();
+        var ranked = new List<MatchRow>();
+        for (int tier = 1; left.Count > 0; tier++)
+        {
+            var top = left.Where(r => !left.Any(o => Beats(o, r))).ToList();
+            ranked.AddRange(top.OrderByDescending(r => r.Trips300).ThenBy(r => r.Count).ThenBy(r => r.Nearest)
+                               .Select(r => r with { Rank = tier }));
+            left = left.Except(top).ToList();
+        }
+        return ranked;
     }
 }
