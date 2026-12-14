@@ -79,7 +79,25 @@ public sealed partial class Api
                         visits = await Matching.LoadVisitsAsync(page, workers, from, to);
                     }
                     foreach (var (i, w) in want)
-                        results[i] = results[i] with { Rows = Matching.Score(w.X, w.Y, w.W, clients, visits) };
+                    {
+                        var targets = Matching.WalkTargets(w.X, w.Y, w.W, clients);
+                        _emit("m_log", $"{news[i].Name}: 티맵에서 걷는 거리 재는 중 ({targets.Count}곳)...");
+                        var walks = new Dictionary<string, Walk>();
+                        string? walkErr = null;
+                        await Task.WhenAll(targets.Select(async t =>
+                        {
+                            Walk wk;
+                            try { wk = await Matching.WalkAsync(w.X, w.Y, t.X, t.Y); }
+                            catch (Exception e)
+                            {
+                                walkErr ??= FirstLine(e);
+                                wk = new Walk((int)Math.Round(Matching.Dist(w.X, w.Y, t.X, t.Y)), 0);
+                            }
+                            lock (walks) walks[Matching.Key(t.X, t.Y)] = wk;
+                        }));
+                        if (walkErr != null) _emit("m_log", $"{news[i].Name}: 걷는 거리를 일부 못 받아 그 집은 직선거리로 셌어요 ({walkErr})");
+                        results[i] = results[i] with { Rows = Matching.Score(w.X, w.Y, w.W, clients, visits, walks) };
+                    }
                     ev = new MatchDoneEv(results, null);
                 }
                 finally

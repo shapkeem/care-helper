@@ -16,8 +16,12 @@ public sealed record MatchNew(string Name, string Addr);
 public sealed record MatchVisit(DateOnly Day, string Person, string End);
 
 /// <summary>후보 지원사 한 줄.</summary>
-public sealed record MatchRow(string Worker, int Count, int Nearest, double NearX, double NearY, int Within500,
+/// <summary>Nearest·NearSec·Within300·Trips는 모두 걷는 거리(티맵 보행자 경로) 기준.</summary>
+public sealed record MatchRow(string Worker, int Count, int Nearest, int NearSec, double NearX, double NearY, int Within300,
                               int Trips150, int Trips300, int NearDays, string Dows, int WorkDays, int EarlyDays, int Rank);
+
+/// <summary>걷는 거리(m)와 시간(초).</summary>
+public readonly record struct Walk(int M, int S);
 
 public sealed record MatchResult(MatchNew New, double? X, double? Y, string? Already, string? Error, List<MatchRow> Rows);
 
@@ -26,8 +30,11 @@ public sealed record MatchResult(MatchNew New, double? X, double? Y, string? Alr
 public static class Matching
 {
     const string KakaoKey = "6734a67bb857f5b38de94ae4656518e1";
-    public const int Candidates = 6;   // 새 어르신마다 보여 줄 후보 수 (가까운 순)
+    const string TmapKey = "yXtMyB87ZjamevG79QBk3ado5TF6riLe14LlXgYV";
+    public const int Candidates = 8;   // 새 어르신마다 보여 줄 후보 수 (가까운 순)
     public const int PastDays = 28;    // 지난 몇 일 실적을 볼지
+    public const int NearM = 300;      // 걸어서 이 거리 안이면 '근처'
+    public const int CloseM = 150;
     public const int TripsPerClient = 8; // 담당 1명 차이 = 지난 4주 근처 방문 몇 회와 같은 무게인지
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
 
@@ -198,6 +205,70 @@ public static class Matching
     public static string WalkUrl(double x1, double y1, double x2, double y2) =>
         FormattableString.Invariant($"https://map.kakao.com/link/by/walk/출발,{y1},{x1}/도착,{y2},{x2}");
 
+    // ---------------------------------------------------------------- 티맵 보행자 경로
+    static readonly Dictionary<string, (Walk W, DateTime At)> WalkCache = new();
+    static readonly SemaphoreSlim WalkGate = new(3);
+
+    public static string Key(double x, double y) => FormattableString.Invariant($"{x:F6},{y:F6}");
+
+    /// <summary>티맵 보행자 경로로 걷는 거리·시간. 같은 자리(10m 안)는 0. 결과는 메모리에만 잠깐 (티맵 약관: 24시간 넘게 저장 금지).</summary>
+    public static async Task<Walk> WalkAsync(double x1, double y1, double x2, double y2)
+    {
+        var straight = Dist(x1, y1, x2, y2);
+        if (straight < 10) return new Walk((int)Math.Round(straight), 0);
+        var key = Key(x1, y1) + "|" + Key(x2, y2);
+        lock (WalkCache)
+            if (WalkCache.TryGetValue(key, out var hit) && DateTime.Now - hit.At < TimeSpan.FromHours(12)) return hit.W;
+        await WalkGate.WaitAsync();
+        try
+        {
+            for (int i = 0; ; i++)
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, "https://apis.openapi.sk.com/tmap/routes/pedestrian?version=1&format=json");
+                req.Headers.Add("appKey", TmapKey);
+                req.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["startX"] = x1.ToString("F7", System.Globalization.CultureInfo.InvariantCulture),
+                    ["startY"] = y1.ToString("F7", System.Globalization.CultureInfo.InvariantCulture),
+                    ["endX"] = x2.ToString("F7", System.Globalization.CultureInfo.InvariantCulture),
+                    ["endY"] = y2.ToString("F7", System.Globalization.CultureInfo.InvariantCulture),
+                    ["startName"] = "출발", ["endName"] = "도착",
+                    ["reqCoordType"] = "WGS84GEO", ["resCoordType"] = "WGS84GEO",
+                });
+                using var resp = await Http.SendAsync(req);
+                var body = await resp.Content.ReadAsStringAsync();
+                if ((int)resp.StatusCode == 429 && i < 3) { await Task.Delay(1000 * (i + 1)); continue; }
+                if (!resp.IsSuccessStatusCode)
+                    throw new InvalidOperationException($"티맵 보행자 경로 오류 {(int)resp.StatusCode}: {body[..Math.Min(body.Length, 120)]}");
+                using var doc = JsonDocument.Parse(body);
+                var pr = doc.RootElement.GetProperty("features")[0].GetProperty("properties");
+                var w = new Walk(pr.GetProperty("totalDistance").GetInt32(), pr.GetProperty("totalTime").GetInt32());
+                lock (WalkCache) WalkCache[key] = (w, DateTime.Now);
+                return w;
+            }
+        }
+        finally
+        {
+            WalkGate.Release();
+        }
+    }
+
+    /// <summary>걷는 거리를 물어볼 집들: 직선 NearM 안의 모든 집 (걷는 길은 직선보다 짧을 수 없으니 그 밖은 '근처'가 될 수 없음)
+    /// + 후보마다 직선으로 가장 가까운 담당 집 2곳 (가까운 집 칸).</summary>
+    public static List<(double X, double Y)> WalkTargets(double x, double y, List<string> workers, List<MatchClient> clients)
+    {
+        var list = new List<(double X, double Y)>();
+        var seen = new HashSet<string>();
+        void Add(double cx, double cy) { if (seen.Add(Key(cx, cy))) list.Add((cx, cy)); }
+        foreach (var c in clients)
+            if (c.X != null && c.Y != null && Dist(x, y, c.X.Value, c.Y.Value) <= NearM) Add(c.X.Value, c.Y.Value);
+        foreach (var w in workers)
+            foreach (var c in clients.Where(c => c.Worker == w && c.X != null && c.Y != null)
+                                     .OrderBy(c => Dist(x, y, c.X!.Value, c.Y!.Value)).Take(2))
+                Add(c.X!.Value, c.Y!.Value);
+        return list;
+    }
+
     // ---------------------------------------------------------------- 계산
     public static double Dist(double x1, double y1, double x2, double y2)
     {
@@ -222,10 +293,11 @@ public static class Matching
                .Select(g => (W: g.Key, D: g.Min(c => Dist(x, y, c.X!.Value, c.Y!.Value))))
                .OrderBy(t => t.D).Take(Candidates).Select(t => t.W).ToList();
 
-    /// <summary>후보마다 담당 인원·거리·지난 4주 근처 방문을 세고, 인원 순위 + 근처 방문 순위가 작은 순으로 1위부터.</summary>
+    /// <summary>후보마다 담당 인원·걷는 거리·지난 4주 근처 방문을 센다. walks: 집 좌표(Key) → 걷는 거리. 없는 집은 '근처 아님'.</summary>
     public static List<MatchRow> Score(double x, double y, List<string> workers, List<MatchClient> clients,
-                                       Dictionary<string, List<MatchVisit>> visits)
+                                       Dictionary<string, List<MatchVisit>> visits, IReadOnlyDictionary<string, Walk> walks)
     {
+        Walk? WalkTo(double cx, double cy) => walks.TryGetValue(Key(cx, cy), out var w) ? w : null;
         var pos = new Dictionary<string, (double X, double Y)>();
         foreach (var c in clients)
             if (c.X != null && c.Y != null) pos.TryAdd(c.Name, (c.X.Value, c.Y.Value));
@@ -233,9 +305,11 @@ public static class Matching
         foreach (var w in workers)
         {
             var mine = clients.Where(c => c.Worker == w).ToList();
-            var withPos = mine.Where(c => c.X != null && c.Y != null).Select(c => (c, d: Dist(x, y, c.X!.Value, c.Y!.Value))).OrderBy(t => t.d).ToList();
-            if (withPos.Count == 0) continue;
-            var near = withPos[0];
+            var known = mine.Where(c => c.X != null && c.Y != null)
+                            .Select(c => (c, wk: WalkTo(c.X!.Value, c.Y!.Value)))
+                            .Where(t => t.wk != null).Select(t => (t.c, wk: t.wk!.Value)).OrderBy(t => t.wk.M).ToList();
+            if (known.Count == 0) continue;
+            var near = known[0];
             var vs = visits.TryGetValue(w, out var l) ? l : new List<MatchVisit>();
             int t150 = 0, t300 = 0;
             var nearDays = new HashSet<DateOnly>();
@@ -243,9 +317,9 @@ public static class Matching
             foreach (var v in vs)
             {
                 if (!pos.TryGetValue(v.Person, out var p)) continue;
-                var d = Dist(x, y, p.X, p.Y);
-                if (d <= 150) t150++;
-                if (d > 300) continue;
+                var wk = WalkTo(p.X, p.Y);
+                if (wk == null || wk.Value.M > NearM) continue;
+                if (wk.Value.M <= CloseM) t150++;
                 t300++;
                 nearDays.Add(v.Day);
                 dows[v.Day.DayOfWeek] = dows.GetValueOrDefault(v.Day.DayOfWeek) + 1;
@@ -254,10 +328,10 @@ public static class Matching
             var early = byDay.Count(g => string.CompareOrdinal(g.Max(v => v.End)!, "1230") <= 0);
             var dowText = string.Join(" ", dows.OrderByDescending(k => k.Value).Take(3)
                                                 .Select(k => $"{"일월화수목금토"[(int)k.Key]}{k.Value}"));
-            rows.Add(new MatchRow(w, mine.Count, (int)Math.Round(near.d), near.c.X!.Value, near.c.Y!.Value,
-                                  withPos.Count(t => t.d <= 500), t150, t300, nearDays.Count, dowText, byDay.Count, early, 0));
+            rows.Add(new MatchRow(w, mine.Count, near.wk.M, near.wk.S, near.c.X!.Value, near.c.Y!.Value,
+                                  known.Count(t => t.wk.M <= NearM), t150, t300, nearDays.Count, dowText, byDay.Count, early, 0));
         }
-        // 담당 인원(적을수록)과 지난 4주 근처(300m) 방문(많을수록)을 같은 비중으로: 담당 1명 = 근처 방문 TripsPerClient 회.
+        // 담당 인원(적을수록)과 지난 4주 근처(걸어서 300m) 방문(많을수록)을 같은 비중으로: 담당 1명 = 근처 방문 TripsPerClient 회.
         // 같으면 150m 안 방문이 많은 쪽, 그다음 가까운 집 순.
         var scored = rows.Select(r => (r, s: r.Trips300 - TripsPerClient * r.Count))
                          .OrderByDescending(t => t.s).ThenByDescending(t => t.r.Trips150).ThenBy(t => t.r.Nearest).ToList();

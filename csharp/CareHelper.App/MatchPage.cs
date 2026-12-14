@@ -95,7 +95,7 @@ public partial class MainWindow
         foreach (var r in ev.Results) MtList.Children.Add(MtCard(r));
     }
 
-    static readonly string[] MtHeads = { "", "지원사", "담당", "가까운 집", "500m 안", "근처 방문", "150m 안", "근처 간 날", "자주 간 요일", "일찍 끝난 날", "" };
+    static readonly string[] MtHeads = { "", "지원사", "담당", "가까운 집", "300m 담당", "300m 방문", "150m 방문", "근처 간 날", "자주 간 요일", "일찍 끝남", "" };
 
     Border MtCard(MatchResult r)
     {
@@ -128,8 +128,8 @@ public partial class MainWindow
                 MtCell(g, row, 0, mark);
                 MtCell(g, row, 1, Label(m.Worker, 13, bold: first));
                 MtCell(g, row, 2, Label($"{m.Count}명", 13));
-                MtCell(g, row, 3, Label($"{m.Nearest}m", 13));
-                MtCell(g, row, 4, Label($"{m.Within500}명", 13));
+                MtCell(g, row, 3, Label(m.NearSec > 0 ? $"{m.Nearest}m · {Math.Max(1, (int)Math.Round(m.NearSec / 60.0))}분" : $"{m.Nearest}m", 13));
+                MtCell(g, row, 4, Label($"{m.Within300}명", 13));
                 MtCell(g, row, 5, Label($"{m.Trips300}회", 13));
                 MtCell(g, row, 6, Label($"{m.Trips150}회", 13));
                 MtCell(g, row, 7, Label($"{m.NearDays}일", 13));
@@ -152,7 +152,7 @@ public partial class MainWindow
 
     static void MtCell(Grid g, int row, int col, FrameworkElement e)
     {
-        e.Margin = new Thickness(col == 0 ? 0 : 12, 4, 0, 4);
+        e.Margin = new Thickness(col == 0 ? 0 : 11, 4, 0, 4);
         e.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetRow(e, row);
         Grid.SetColumn(e, col);
