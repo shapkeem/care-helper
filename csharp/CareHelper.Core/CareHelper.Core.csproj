@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>CareHelper</RootNamespace>
-    <Version>4.9.96</Version>
+    <Version>4.9.97</Version>
   </PropertyGroup>
 
   <ItemGroup>

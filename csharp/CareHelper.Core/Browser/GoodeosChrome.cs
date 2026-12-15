@@ -312,6 +312,19 @@ public static class GoodeosChrome
         await LaunchLock.WaitAsync(); // 여러 작업이 동시에 시작해도 크롬은 한 번만 켠다
         try
         {
+            // 크롬이 얼어 있으면 연결이 3분 기다리다 실패한다: 창 없이 띄운 크롬이면 껐다 켜고, 창이면 닫아 달라고 한다
+            // 다른 작업이 그 크롬을 쓰는 중이면 (알림창 등으로 잠깐 답이 늦을 수 있으니) 보지 않는다
+            if (Volatile.Read(ref _sessions) == 0 && DebugAlive() && !await ChromeHealth.RespondsAsync(AppInfo.CdpUrl))
+            {
+                if (Mode() != "hidden")
+                    throw new NeedLogin("goodeos 크롬 창이 멈춰 있어요. 그 크롬 창을 닫고 다시 눌러 주세요.");
+                ChromeHealth.KillPortOwner(9222, _hiddenProc);
+                _hiddenProc = null;
+                for (int i = 0; i < 40 && DebugAlive(); i++)
+                    await Task.Delay(250);
+                if (DebugAlive())
+                    throw new NeedLogin("멈춘 goodeos 크롬을 끄지 못했어요. 맞돌도우미를 닫았다가 다시 켜 주세요.");
+            }
             if (show)
                 await EnsureAsync(hidden: false);
             else if (!DebugAlive())
@@ -325,8 +338,13 @@ public static class GoodeosChrome
         {
             LaunchLock.Release();
         }
-        return await Pw.ConnectAsync(AppInfo.CdpUrl);
+        var pw = await Pw.ConnectAsync(AppInfo.CdpUrl);
+        Interlocked.Increment(ref _sessions);
+        pw.Disposed = () => Interlocked.Decrement(ref _sessions);
+        return pw;
     }
+
+    static int _sessions; // OpenSessionAsync 로 열려 있는 연결 수
 
     /// <summary>goodeos 크롬에 탭을 하나 더 열어 fn(탭) 을 하고 닫는다. 여러 일을 동시에 할 때 쓴다.</summary>
     public static async Task<T> InNewTabAsync<T>(Func<IPage, Task<T>> fn)

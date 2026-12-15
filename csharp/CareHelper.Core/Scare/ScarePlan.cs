@@ -528,6 +528,7 @@ public static class ScarePlan
     /// <summary>s-care 전용 크롬을 띄우고 s-care 탭을 연다 (로그인돼 있으면 홈). → 로그인 여부</summary>
     public static async Task<bool> OpenSiteAsync(bool show = true)
     {
+        await UnfreezeAsync(null);
         await EnsureChromeAsync(hidden: !show && HiddenWanted);
         await using var pw = await Pw.ConnectAsync(Cdp);
         var ctx = pw.Context;
@@ -623,7 +624,7 @@ public static class ScarePlan
     /// 창으로 떠 있는 크롬이면 사람에게 닫아 달라고 한다. 그대로 두면 모든 작업이 3분 기다리다 실패한다.</summary>
     static async Task UnfreezeAsync(Action<string>? log)
     {
-        if (!ChromeAlive() || await RespondsAsync()) return;
+        if (Busy || !ChromeAlive() || await RespondsAsync()) return; // 다른 작업이 쓰는 중이면 보지 않는다
         if (Mode() != "hidden")
             throw new ScareNeedLogin("s-care 크롬 창이 멈춰 있어요. s-care 크롬 창을 닫고 다시 눌러 주세요.");
         log?.Invoke("s-care 크롬이 멈춰 있어서 껐다가 다시 켜요...");
@@ -634,83 +635,13 @@ public static class ScarePlan
             throw new ScareNeedLogin("멈춘 s-care 크롬을 끄지 못했어요. 맞돌도우미를 닫았다가 다시 켜 주세요.");
     }
 
-    /// <summary>s-care 크롬의 탭마다 '1'을 계산시켜 본다. 하나라도 8초 안에 답이 없으면 false.</summary>
-    static async Task<bool> RespondsAsync()
-    {
-        try
-        {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-            using var list = JsonDocument.Parse(await http.GetStringAsync(Cdp + "/json"));
-            foreach (var p in list.RootElement.EnumerateArray())
-            {
-                if (p.GetProperty("type").GetString() != "page" || !p.TryGetProperty("webSocketDebuggerUrl", out var wsUrl)) continue;
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-                using var ws = new System.Net.WebSockets.ClientWebSocket();
-                try
-                {
-                    await ws.ConnectAsync(new Uri(wsUrl.GetString()!), cts.Token);
-                    var msg = System.Text.Encoding.UTF8.GetBytes("{\"id\":1,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"1\"}}");
-                    await ws.SendAsync(msg, System.Net.WebSockets.WebSocketMessageType.Text, true, cts.Token);
-                    var buf = new byte[8192];
-                    while (true)
-                    {
-                        var r = await ws.ReceiveAsync(buf, cts.Token);
-                        if (System.Text.Encoding.UTF8.GetString(buf, 0, r.Count).Contains("\"id\":1")) break;
-                    }
-                }
-                catch (OperationCanceledException)
-                {
-                    return false;
-                }
-            }
-            return true;
-        }
-        catch
-        {
-            return true; // 확인 자체를 못 하면 멈췄다고 단정하지 않는다
-        }
-    }
+    static Task<bool> RespondsAsync() => ChromeHealth.RespondsAsync(Cdp);
 
-    /// <summary>창 없이 띄운 s-care 크롬 끄기: s-care 연결 포트를 잡고 있는 크롬 (적어 둔 번호는 크롬이 다시 뜨면 달라져서 포트로 찾는다).</summary>
     static void KillHiddenChrome()
     {
-        var pid = PortOwner(Port);
-        if (pid == 0 && _hiddenProc is { HasExited: false } hp) pid = hp.Id;
-        if (pid == 0) return;
-        try
-        {
-            using var proc = Process.GetProcessById(pid);
-            if (!proc.ProcessName.Contains("chrome", StringComparison.OrdinalIgnoreCase)) return;
-            using var k = Process.Start(new ProcessStartInfo("taskkill", $"/F /T /PID {pid}")
-                { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true });
-            k?.WaitForExit(5000);
-        }
-        catch
-        {
-        }
+        ChromeHealth.KillPortOwner(Port, _hiddenProc);
         _hiddenProc = null;
         _proc = null;
-    }
-
-    /// <summary>127.0.0.1:port 를 듣고 있는 프로세스 번호 (netstat). 못 찾으면 0.</summary>
-    static int PortOwner(int port)
-    {
-        try
-        {
-            using var p = Process.Start(new ProcessStartInfo("netstat", "-ano -p TCP")
-                { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
-            var text = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(5000);
-            foreach (var line in text.Split('\n'))
-            {
-                var t = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                if (t.Length >= 5 && t[1].EndsWith(":" + port) && t[3] == "LISTENING" && int.TryParse(t[4], out var pid)) return pid;
-            }
-        }
-        catch
-        {
-        }
-        return 0;
     }
 
     /// <summary>아이디·비밀번호 → [로그인] → 인증서 창(AnySign)에서 이름으로 인증서를 고르고 인증서 비밀번호 → [확인].

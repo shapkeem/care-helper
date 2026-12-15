@@ -18,7 +18,7 @@ public sealed class Pw : IAsyncDisposable
         var pw = await Microsoft.Playwright.Playwright.CreateAsync();
         try
         {
-            var browser = await pw.Chromium.ConnectOverCDPAsync(cdpUrl);
+            var browser = await pw.Chromium.ConnectOverCDPAsync(cdpUrl, new() { Timeout = 30000 }); // 얼어 있는 크롬에 3분씩 매달리지 않게
             var s = new Pw { Playwright = pw, Browser = browser };
             // 다른 작업 탭의 알림창을 이 연결이 자동으로 취소하지 않게, 아무것도 안 하는 처리기를 둔다
             foreach (var ctx in browser.Contexts)
@@ -32,8 +32,12 @@ public sealed class Pw : IAsyncDisposable
         }
     }
 
+    /// <summary>연결을 닫을 때 한 번 부른다 (goodeos 작업 중인 연결 수 세기).</summary>
+    public Action? Disposed;
+
     public ValueTask DisposeAsync()
     {
+        Interlocked.Exchange(ref Disposed, null)?.Invoke();
         try
         {
             Playwright.Dispose();
