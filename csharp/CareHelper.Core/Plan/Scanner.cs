@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using CareHelper.Excel;
 using static CareHelper.Plan.PlanCodes;
 using static CareHelper.Plan.PlanValues;
@@ -488,7 +488,7 @@ public static class Scanner
                     string T(int m) => MinutesToTime(m);
                     if (e1 == e2 && CleanServiceCode(grid[i1][ColCode]) == CleanServiceCode(grid[i2][ColCode]))
                     {
-                        job.Error(i2, ColStart, $"{rlabel2}행 {name} · {dateDisp} {T(s2)}~{T(e2)} — {rlabel1}행과 똑같은 일정이 두 번 있어요. " +
+                        job.Error(i2, ColStart, $"{rlabel2}행 {name} · {dateDisp} {T(s2)}~{T(e2)} — {rlabel1}행과 " + Converter.DuplicateMark + ". " +
                                                 "하나를 지워 주세요");
                         events.RemoveAt(k + 1);
                         k--;

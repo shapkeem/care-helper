@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -29,6 +29,8 @@ public sealed class ErrorAskItem
     public string? Fit;      // 겹치는 일정: '빈 시간에 맞추기'로 넣을 값 (예: 1131~1139). 못 하면 null
     public List<string>? Slots; // 그 날 빈 시간들 또는 긴 전화의 추천 시간 (누르면 그 시간을 넣는다)
     public string SlotTitle = "그 날 빈 시간";
+    public bool Keep;        // 서비스 기간 밖 날짜: [그대로 하기]로 날짜를 안 바꾸고 올릴 수 있다
+    public bool Delete;      // 똑같은 일정이 두 번 들어간 줄: [이 줄 지우기]로 이 줄만 빼고 올린다
 }
 
 /// <summary>화면의 답: 합칠지(merge) 따로 뺄지(separate), 오류 번호 → 고친 값.</summary>
@@ -589,6 +591,19 @@ public static class Converter
     /// <summary>종료시간 고치기 칸에 이 글자를 넣으면 '빈 시간으로 채우기'로 고친다.</summary>
     public const string StretchToken = "빈 시간으로 채우기";
 
+    /// <summary>서비스일자 고치기 칸에 이 글자를 넣으면 서비스 기간 밖이어도 날짜를 그대로 두고 올린다 (사람이 맞다고 확인한 경우).</summary>
+    public const string KeepToken = "그대로 하기";
+
+    /// <summary>계획시간 고치기 칸에 이 글자를 넣으면 이 줄을 빼고 저장한다 (똑같은 일정이 두 번 들어간 줄).</summary>
+    public const string DeleteToken = "이 줄 지우기";
+
+    /// <summary>Scanner 가 '똑같은 일정이 두 번' 오류에 쓰는 문구</summary>
+    public const string DuplicateMark = "똑같은 일정이 두 번 있어요";
+
+    /// <summary>이 줄의 날짜가 서비스 기간 밖인지 (그대로 하기 버튼을 보여 줄지)</summary>
+    static bool OutOfPeriod(FileJob job, int i) =>
+        job.RowEntries.TryGetValue(i, out var entry) && PeriodProblem(entry, NormalizeDate(job.Grid[i][ColDate])) != null;
+
     static string Hm(int m) => $"{m / 60:00}{m % 60:00}";
 
     /// <summary>일정 사이에 꼭 남기는 간격(분)</summary>
@@ -871,6 +886,14 @@ public static class Converter
                 [ColGender] = e.Gender.Length > 0 ? e.Gender : row[ColGender],
             }, e);
         }
+        if (col == ColStart && text == DeleteToken)
+            return (null, none, null);
+        if (col == ColDate && text == KeepToken)
+        {
+            var cur = NormalizeDate(row[ColDate]);
+            if (cur == null || ToDate(cur.Value) == null) return ("지금 날짜가 날짜 모양이 아니라 그대로 할 수 없어요.", none, null);
+            return (null, new() { [ColDate] = cur.Value }, null);
+        }
         if (col == ColDate)
         {
             var d = NormalizeDate(first);
@@ -937,6 +960,20 @@ public static class Converter
             job.Errors.Remove(msg);
             return true;
         }
+        if (col == ColStart && text.Trim() == DeleteToken)
+        {
+            job.DroppedRows[i] = msg;
+            job.Errors.Remove(msg);
+            log($"[줄 지움] {job.WorkerName} {job.RowNums[i]}행 똑같은 일정이 두 번 있어 이 줄을 빼고 저장");
+            return true;
+        }
+        if (col == ColDate && text.Trim() == KeepToken)
+        {
+            job.Grid[i][ColDate] = values[ColDate];
+            job.Errors.Remove(msg);
+            log($"[그대로] {job.WorkerName} {job.RowNums[i]}행 서비스일자 '{DisplayValue(values[ColDate])}' 서비스 기간 밖이지만 그대로 올림");
+            return true;
+        }
         if (entry != null) job.RowEntries[i] = entry;
         var old = DisplayValue(job.Grid[i][col]);
         if (col == ColStart) old = $"{old}~{DisplayValue(job.Grid[i][ColEnd])}";
@@ -981,6 +1018,8 @@ public static class Converter
                     Slots = !rangeCol ? null : !Overlaps(j, cell.Row) && PhoneGuesses(j, cell.Row) is { Count: > 0 } pg ? pg
                         : FreeSlotList(j, cell.Row).Where(x => x.B < 24 * 60 - 1).Select(x => $"{Hm(x.A)}~{Hm(x.B)}").ToList(),
                     SlotTitle = rangeCol && !Overlaps(j, cell.Row) && PhoneGuesses(j, cell.Row).Count > 0 ? "추천 시간" : "그 날 빈 시간",
+                    Keep = fixable && cell.Col == ColDate && OutOfPeriod(j, cell.Row),
+                    Delete = rangeCol && m.Contains(DuplicateMark),
                 });
             }
             asks.Add(ask);

@@ -125,6 +125,18 @@ public class PlanTests
         Assert.Contains("서비스 기간", job.Errors[0]);
     }
 
+    /// <summary>서비스 기간 밖 날짜도 [그대로 하기]면 날짜를 안 바꾸고 통과. 다른 날짜를 넣으면 여전히 막는다.</summary>
+    [Fact]
+    public void KeepTokenPassesOutOfPeriodDate()
+    {
+        var job = Job(new() { Row(20261027) });
+        job.RowEntries = new() { [0] = Ent("최종화", 20261012, 20261026) };
+        Assert.NotNull(Converter.CheckFix(job, 0, ColDate, "20261028").Problem);
+        var (problem, values, _) = Converter.CheckFix(job, 0, ColDate, Converter.KeepToken);
+        Assert.Null(problem);
+        Assert.Equal(20261027L, values[ColDate]);
+    }
+
     [Fact]
     public void ServicePeriodUsesCorrectedDate()
     {
@@ -158,6 +170,27 @@ public class PlanTests
         Assert.NotEmpty(b.Errors);
         Assert.Empty(b.DroppedRows);
         Assert.StartsWith(Converter.ErrorFilePrefix, Converter.OutputBaseName(b));
+    }
+
+    /// <summary>똑같은 일정이 두 번 든 줄은 [이 줄 지우기]로 그 줄만 빠지고, 날짜 오류는 [그대로 하기]로 풀린다.</summary>
+    [Fact]
+    public void DeleteAndKeepButtonsFixErrors()
+    {
+        var a = Job(new() { Row(20261026), Row(20261026), Row(20261027) });
+        a.RowEntries = new() { [2] = Ent("최종화", 20261012, 20261026) };
+        a.Error(1, ColStart, "3행 최종화 · 10월26일 0900~0930 — 2행과 " + Converter.DuplicateMark + ". 하나를 지워 주세요");
+        a.Error(2, ColDate, "4행 최종화 2026-10-27 일정이 서비스 기간(2026-10-12~2026-10-26) 밖이에요");
+        var asked = new List<ErrorAsk>();
+        RunAsk(new() { a }, (files, _) =>
+        {
+            asked.AddRange(files);
+            return new() { [0] = new ErrorAnswer { How = "separate", Fixes = new() { [0] = Converter.DeleteToken, [1] = Converter.KeepToken } } };
+        });
+        Assert.Equal(new[] { true, false }, asked[0].Errors.Select(x => x.Delete));
+        Assert.Equal(new[] { false, true }, asked[0].Errors.Select(x => x.Keep));
+        Assert.Empty(a.Errors);
+        Assert.Equal(new[] { 1 }, a.DroppedRows.Keys);
+        Assert.Equal(20261027L, a.Grid[2][ColDate]);
     }
 
     static void RunAsk(List<FileJob> jobs, Converter.ErrorCallback? cb)

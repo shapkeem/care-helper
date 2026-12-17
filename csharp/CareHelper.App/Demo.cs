@@ -1,4 +1,4 @@
-using CareHelper.Kakao;
+﻿using CareHelper.Kakao;
 using CareHelper.Plan;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -113,6 +113,10 @@ public partial class MainWindow
         {
             new() { Id = 0, File = "김철수 제공계획서.xlsx", Worker = "김철수", CanMerge = true, Errors = new()
             {
+                new ErrorAskItem { Text = "35행 홍길순 · 11월24일 1320~1430 — 34행과 똑같은 일정이 두 번 있어요. 하나를 지워 주세요",
+                                   Field = "계획시간", Value = "1320~1430", Fit = "1231~1319", Delete = true },
+                new ErrorAskItem { Text = "9행 홍길순 2026-12-21 일정이 서비스 기간(2026-12-09~2026-12-20) 밖이에요 (goodeos가 '대상자없음'으로 거절)",
+                                   Field = "서비스일자", Value = "20261221", Keep = true },
                 new ErrorAskItem { Text = "4행 서비스코드 '13202' 코드표에 없음", Field = "서비스코드", Value = "13202", Choices = new() { "43202 청소관리", "1A102 방문" } },
                 new ErrorAskItem { Text = "6행 생활지원사명이 비어있음", Field = "생활지원사", Value = "(빈칸)" },
             } },

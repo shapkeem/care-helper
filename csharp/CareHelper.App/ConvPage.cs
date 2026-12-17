@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -394,6 +394,10 @@ public partial class MainWindow
         {
             msg.Text = fixedValue == Converter.StretchToken && item.Stretch != null
                 ? $"✓ 빈 시간으로 채움 → {item.Stretch}"
+                : fixedValue == Converter.DeleteToken && item.Delete
+                ? $"✓ 이 줄 지움   ({orig})"
+                : fixedValue == Converter.KeepToken && item.Keep
+                ? $"✓ 그대로 올림 ({item.Value})   ({orig})"
                 : $"✓ 고침 → '{fixedValue}'   ({orig})";
             msg.Foreground = B("#166534");
         }
@@ -537,6 +541,22 @@ public partial class MainWindow
                         int sk = f.Id;
                         sb.Click += (_, _) => { ErSet(cf, Converter.StretchToken); ErFix(sk); };
                         row.Children.Add(sb);
+                    }
+                    if (e.Keep) // 서비스 기간 밖 날짜인데 사람이 맞다고 하는 경우: 날짜를 바꾸지 않고 올린다
+                    {
+                        var kb = new Button { Style = (Style)FindResource("BtnTiny"), Content = Converter.KeepToken, Margin = new Thickness(8, 0, 0, 0),
+                                              ToolTip = "날짜를 바꾸지 않고 그대로 올려요" };
+                        int kk = f.Id;
+                        kb.Click += (_, _) => { ErSet(cf, Converter.KeepToken); ErFix(kk); };
+                        row.Children.Add(kb);
+                    }
+                    if (e.Delete) // 똑같은 일정이 두 번 들어간 줄: 이 줄만 빼고 올린다
+                    {
+                        var db = new Button { Style = (Style)FindResource("BtnTiny"), Content = Converter.DeleteToken, Margin = new Thickness(8, 0, 0, 0),
+                                              ToolTip = "이 줄을 빼고 저장해요 (위의 같은 일정은 남아요)" };
+                        int dk = f.Id;
+                        db.Click += (_, _) => { ErSet(cf, Converter.DeleteToken); ErFix(dk); };
+                        row.Children.Add(db);
                     }
                     card.Children.Add(row);
                     _erFields[(f.Id, n)] = cf;
