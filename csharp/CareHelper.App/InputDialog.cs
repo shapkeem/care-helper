@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 
 namespace CareHelper.App;
@@ -40,5 +40,40 @@ sealed class InputDialog : Window
     {
         var d = new InputDialog(owner, prompt, initial);
         return d.ShowDialog() == true ? d._box.Text : null;
+    }
+}
+
+/// <summary>비밀번호 하나를 가려서 입력받는 창 (Claude 가 부르면 직원이 직접 친다).</summary>
+sealed class SecretDialog : Window
+{
+    readonly PasswordBox _box = new();
+
+    SecretDialog(Window owner, string prompt)
+    {
+        Owner = owner;
+        Title = AppInfo.DisplayName;
+        Width = 360;
+        SizeToContent = SizeToContent.Height;
+        ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Background = System.Windows.Media.Brushes.White;
+        var sp = new StackPanel { Margin = new Thickness(16) };
+        sp.Children.Add(new TextBlock { Text = prompt, TextWrapping = TextWrapping.Wrap, FontSize = 13, Margin = new Thickness(0, 0, 0, 8) });
+        sp.Children.Add(_box);
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+        var ok = new Button { Style = (Style)Application.Current.Resources["BtnSmallPrimary"], Content = "저장", IsDefault = true };
+        ok.Click += (_, _) => DialogResult = true;
+        var cancel = new Button { Style = (Style)Application.Current.Resources["BtnSmall"], Content = "취소", IsCancel = true, Margin = new Thickness(6, 0, 0, 0) };
+        btns.Children.Add(ok);
+        btns.Children.Add(cancel);
+        sp.Children.Add(btns);
+        Content = sp;
+        Loaded += (_, _) => _box.Focus();
+    }
+
+    public static string? Ask(Window owner, string prompt)
+    {
+        var d = new SecretDialog(owner, prompt);
+        return d.ShowDialog() == true ? d._box.Password : null;
     }
 }

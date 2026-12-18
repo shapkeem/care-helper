@@ -41,6 +41,8 @@ public sealed partial class Api
     };
 
     readonly Action<string, object?> _emit;
+    /// <summary>MCP 도구가 화면에 알릴 때 (예: conv_answered → 변환 화면의 검토 판 닫기).</summary>
+    public void Emit(string ev, object? data) => _emit(ev, data);
     // 기능마다 따로: 카톡 처리 중에도 일일실적 점검 등 다른 기능은 동시에 할 수 있다
     public readonly Dictionary<string, BusyFlag> B = new[] { "daily", "kakao", "conv", "scare", "chrome", "update", "lists", "today", "absence", "match" }
         .ToDictionary(k => k, _ => new BusyFlag());

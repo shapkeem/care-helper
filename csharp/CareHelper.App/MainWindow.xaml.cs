@@ -9,7 +9,7 @@ using System.Windows.Threading;
 namespace CareHelper.App;
 
 /// <summary>프로그램 화면 (tkui.py). 기능은 Api 로 부르고, Api 가 보내는 알림(이벤트)은 화면 쪽에서 받는다.</summary>
-public partial class MainWindow : Window
+public partial class MainWindow : Window, Mcp.IMcpUi
 {
     public const string PwMask = "••••••••";
 
@@ -32,6 +32,8 @@ public partial class MainWindow : Window
     };
 
     readonly Api _api;
+    readonly Mcp.McpEvents _mcpEvents = new();
+    Mcp.McpHost? _mcp;
     readonly Dictionary<string, FrameworkElement> _pages = new();
     readonly Dictionary<string, Border> _nav = new();
     string _cur = "";
@@ -42,7 +44,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        _api = new Api((ev, data) => Dispatcher.BeginInvoke(() =>
+        _api = new Api((ev, data) => { _mcpEvents.Add(ev, data); Dispatcher.BeginInvoke(() =>
         {
             try
             {
@@ -52,7 +54,7 @@ public partial class MainWindow : Window
             {
                 System.Diagnostics.Debug.WriteLine($"화면 갱신 오류: {ev} {e}");
             }
-        }));
+        }); });
         _api.SetClipboard = SetClipboardText;
         _toastTimer.Tick += (_, _) =>
         {
@@ -74,6 +76,7 @@ public partial class MainWindow : Window
                 return;
             }
             _api.CloseChrome();
+            _mcp?.Dispose();
         };
         Drop += Window_Drop;
         DragOver += (_, e) =>
@@ -111,6 +114,62 @@ public partial class MainWindow : Window
         t.Foreground = B(fg);
         b.Background = text.Length > 0 ? B(bg) : Brushes.Transparent;
         b.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Hidden;
+    }
+
+    public void Notice(string text) => Dispatcher.BeginInvoke(() => Toaster(text));
+
+    public Task<bool> AskSecretAsync(string kind) => Dispatcher.InvokeAsync(() =>
+    {
+        var title = kind switch
+        {
+            "goodeos_pw" => "goodeos 비밀번호", "jev_key" => "Jev API 키", "scare_pw" => "s-care 비밀번호", "scare_cert_pw" => "s-care 인증서 비밀번호",
+            _ => "",
+        };
+        if (title.Length == 0) return false;
+        Activate();
+        var v = SecretDialog.Ask(this, $"{title}를 입력해 주세요.");
+        if (string.IsNullOrEmpty(v)) return false;
+        var i = _api.Init();
+        var sc = _api.ScareLoginInfo();
+        var r = kind switch
+        {
+            "goodeos_pw" => _api.SaveSettings(i.UserId, v, null, i.HideChrome),
+            "jev_key" => _api.SaveSettings(i.UserId, null, v, i.HideChrome),
+            "scare_pw" => _api.SaveScareLogin(sc.Id, v, sc.CertName, null),
+            _ => _api.SaveScareLogin(sc.Id, null, sc.CertName, v),
+        };
+        Toaster(r.Msg);
+        return r.Ok;
+    }).Task;
+
+    void StMcp_Click(object sender, RoutedEventArgs e)
+    {
+        if (_mcp == null)
+        {
+            Toaster("Claude 연결이 꺼져 있어요.");
+            return;
+        }
+        var cmd = _mcp.Server.ClaudeAddCommand;
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe",
+                $"/c claude mcp remove care-helper --scope user >nul 2>&1 & {cmd}")
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            var output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+            p.WaitForExit(30000);
+            if (p.ExitCode == 0)
+            {
+                StMcpText.Text = $"Claude에 연결했어요: {_mcp.Server.Url}";
+                Toaster("Claude에 연결했어요. Claude를 다시 켜면 써요.");
+                return;
+            }
+        }
+        catch
+        {
+        }
+        SetClipboardText(cmd);
+        Toaster("명령을 복사했어요. 터미널에 붙여 넣어 실행해 주세요.");
     }
 
     void Toaster(string text)
@@ -268,6 +327,16 @@ public partial class MainWindow : Window
         Show("conv");
         _statusTimer.Tick += (_, _) => RefreshStatus();
         _statusTimer.Start();
+        try
+        {
+            _mcp = new Mcp.McpHost(_api, _mcpEvents, this);
+            _mcp.Start();
+            StMcpText.Text = $"켜져 있어요: {_mcp.Server.Url}";
+        }
+        catch (Exception e)
+        {
+            StMcpText.Text = $"Claude 연결을 열지 못했어요: {e.Message}";
+        }
         Dispatcher.BeginInvoke(RefreshStatus, DispatcherPriority.Background);
         if (Environment.GetCommandLineArgs().Contains("--auto")) // 시험용: 켜자마자 점검 시작
             Dispatcher.BeginInvoke(() => DCheck_Click(this, new RoutedEventArgs()));
@@ -517,6 +586,10 @@ public partial class MainWindow : Window
                     CBar.Value = Math.Round(cp.Done * 100.0 / cp.Total);
                     CSet($"처리 중... ({cp.Done}/{cp.Total})");
                 }
+                break;
+            case "conv_answered":
+                CReview.Visibility = Visibility.Collapsed;
+                CErrs.Visibility = Visibility.Collapsed;
                 break;
             case "conv_review":
                 RvShow((List<ReviewItem>)d!);

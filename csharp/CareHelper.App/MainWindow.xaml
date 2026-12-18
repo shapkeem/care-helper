@@ -468,6 +468,12 @@
                     <Button Style="{StaticResource Btn}" Content="s-care 창 열기" Margin="8,0,0,0" Click="ScShow_Click"/>
                     <Button Style="{StaticResource Btn}" Content="s-care 로그인 정보 지우기" Margin="8,0,0,0" Click="ScDelete_Click"/>
                 </StackPanel>
+                <Border Height="1" Background="{StaticResource Line}" Margin="0,22,0,16"/>
+                <TextBlock Text="Claude 연결" FontSize="15" FontWeight="Bold" Margin="0,0,0,8"/>
+                <TextBlock x:Name="StMcpText" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button Style="{StaticResource Btn}" Content="Claude 연결" Click="StMcp_Click"/>
+                </StackPanel>
                 <TextBlock x:Name="ScMsg" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,10,0,0" TextWrapping="Wrap"/>
                 <Border Height="1" Background="{StaticResource Line}" Margin="0,22,0,16"/>
                 <TextBlock Text="제공계획서 서비스 코드" FontSize="15" FontWeight="Bold"/>

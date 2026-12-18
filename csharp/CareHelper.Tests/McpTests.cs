@@ -146,3 +146,36 @@ public class McpServerTests
         File.Delete(cfg);
     }
 }
+public class McpJobTests
+{
+    [Fact]
+    public async Task JobReturnsEventsAndQuestion()
+    {
+        var ev = new McpEvents();
+        bool busy = false;
+        var jobs = new McpJobs(ev);
+        var r = await jobs.RunAsync("kakao", n => n.StartsWith("k_"), () => busy, () =>
+        {
+            busy = true;
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(100);
+                ev.Add("k_log", "읽는 중");
+                ev.Add("k_question", new QuestionEv("서비스 종류?", new() { ("방문", "") }));
+            });
+            return null;
+        }, TimeSpan.FromSeconds(3));
+        Assert.Equal("question", r.State);
+        Assert.NotNull(r.JobId);
+        Assert.Contains(r.Events, e => e.Name == "k_log");
+    }
+
+    [Fact]
+    public async Task JobStartErrorIsReturned()
+    {
+        var jobs = new McpJobs(new McpEvents());
+        var r = await jobs.RunAsync("kakao", _ => true, () => false, () => "이미 진행 중이에요.", TimeSpan.FromSeconds(1));
+        Assert.Equal("refused", r.State);
+        Assert.Equal("이미 진행 중이에요.", r.Error);
+    }
+}
